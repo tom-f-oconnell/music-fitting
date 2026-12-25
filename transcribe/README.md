@@ -110,6 +110,82 @@ headers `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp` so the models can use several
 CPU threads; without them it still works at about half the speed.
 
+## Desktop app
+
+The same page also runs as a desktop app (Electron), so people can use it
+without Node.js or a terminal. The installers are on the repository's
+[Releases page](https://github.com/tom-f-oconnell/music-fitting/releases):
+
+| System | File | What it does |
+|---|---|---|
+| Windows | `Transcribe-…-win-x64.exe` | installs for the current user, adds a desktop icon and a Start menu entry |
+| macOS | `Transcribe-…-mac-arm64.dmg` (Apple silicon) or `…-mac-x64.dmg` (Intel) | drag Transcribe into Applications |
+| Linux | `Transcribe-…-linux-x86_64.AppImage` | make it executable and run it |
+
+On first launch the app offers to download the models (about 570 MB, once).
+"Download models" and "Install or update YouTube support (yt-dlp)" are in
+its Transcribe menu. Models and yt-dlp are kept in the app's data folder
+(`%APPDATA%\Transcribe`, `~/Library/Application Support/Transcribe`,
+`~/.config/Transcribe`), not inside the app.
+
+Until the installers are signed, the systems warn on first launch:
+
+- **Windows:** "Windows protected your PC". Choose "More info", then "Run
+  anyway".
+- **macOS:** "Transcribe cannot be opened". Open System Settings, Privacy &
+  Security, and press "Open Anyway" next to Transcribe.
+
+### Building it yourself
+
+```sh
+npm run app        # run the desktop app from this folder
+npm run dist       # build the installer for the system you are on, into release/
+```
+
+### Making a release
+
+`.github/workflows/transcribe-release.yml` builds all three on GitHub's
+machines. Push a tag named `transcribe-v` plus the version:
+
+```sh
+git tag transcribe-v0.1.0
+git push origin transcribe-v0.1.0
+```
+
+About ten minutes later the installers are on the Releases page under that
+version. To build without releasing, run the workflow by hand from the
+Actions tab; the installers are attached to the run.
+
+### Signing the Mac app
+
+An Apple Developer Program membership (the one used for iPhone apps) covers
+this. Add five repository secrets (GitHub: Settings, Secrets and variables,
+Actions) and the next release is signed and notarized, so macOS opens it
+without a warning. Without them the build still works, unsigned.
+
+1. **Create a "Developer ID Application" certificate.** On a Mac, in Xcode:
+   Settings, Accounts, select your team, Manage Certificates, "+",
+   "Developer ID Application". Only the account holder can create this type.
+2. **Export it.** In Keychain Access, under My Certificates, right-click
+   "Developer ID Application: …", Export, save as a `.p12` and choose a
+   password.
+3. **Encode it:** `base64 -i certificate.p12 | pbcopy` puts the text on the
+   clipboard.
+4. **Create an app-specific password** at <https://account.apple.com>, under
+   Sign-In and Security.
+5. **Add the secrets:**
+
+   | Secret | Value |
+   |---|---|
+   | `MAC_CERT_P12_BASE64` | the text from step 3 |
+   | `MAC_CERT_PASSWORD` | the password from step 2 |
+   | `APPLE_ID` | the Apple ID's email address |
+   | `APPLE_APP_SPECIFIC_PASSWORD` | the password from step 4 |
+   | `APPLE_TEAM_ID` | the 10-character Team ID, from <https://developer.apple.com/account> under Membership details |
+
+Windows signing needs a separate code-signing certificate from a
+certificate authority and is not set up.
+
 ## Models
 
 | Model | For | Size | Weights licence |

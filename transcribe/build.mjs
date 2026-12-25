@@ -3,9 +3,8 @@
 // http://localhost:8123 (or --port N), rebuilds on change, and answers
 // /api/link, which downloads the audio of a YouTube link (scripts/link-helper.mjs).
 import * as esbuild from "esbuild";
-import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const out = "dist";
 // Clear everything but the big downloaded models, which are copied only when they change.
@@ -52,35 +51,8 @@ const opts = {
 if (serve) {
   const ctx = await esbuild.context(opts);
   await ctx.watch();
-  const types = {
-    ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
-    ".json": "application/json", ".wasm": "application/wasm", ".woff": "font/woff", ".woff2": "font/woff2", ".map": "application/json",
-  };
-  const root = resolve(out);
-  const { handleLink } = await import("./scripts/link-helper.mjs");
-  const server = createServer(async (req, res) => {
-    try {
-      if (await handleLink(req, res)) return;
-    } catch (e) {
-      console.error(e);
-      if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "The link helper failed. See the server's terminal." }));
-      return;
-    }
-    let path = normalize(join(root, decodeURIComponent(new URL(req.url, "http://x").pathname)));
-    if (!path.startsWith(root)) { res.writeHead(403).end(); return; }
-    if (existsSync(path) && statSync(path).isDirectory()) path = join(path, "index.html");
-    if (!existsSync(path)) { res.writeHead(404).end("Not found"); return; }
-    res.writeHead(200, {
-      "Content-Type": types[extname(path)] || "application/octet-stream",
-      "Content-Length": statSync(path).size,
-      "Cache-Control": "no-cache",
-      // Cross-origin isolation, so ONNX Runtime can use several threads.
-      "Cross-Origin-Opener-Policy": "same-origin",
-      "Cross-Origin-Embedder-Policy": "require-corp",
-    });
-    if (req.method === "HEAD") res.end(); else createReadStream(path).pipe(res);
-  });
+  const { createAppServer } = await import("./scripts/server.mjs");
+  const server = createAppServer({ root: out });
   // `npm run serve -- --port 9000` uses another port.
   const at = process.argv.indexOf("--port");
   const port = at > 0 ? Number(process.argv[at + 1]) : 8123;

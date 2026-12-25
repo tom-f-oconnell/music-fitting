@@ -1,0 +1,112 @@
+# Builds the Transcribe desktop app (transcribe/) for Windows, macOS and Linux.
+#
+# - Push a tag like transcribe-v0.1.0 to build the installers and publish
+#   them as a GitHub release with that version.
+# - Or run it by hand from the Actions tab ("Run workflow") to build only;
+#   the installers are then attached to the run as artifacts. Pull requests
+#   that change transcribe/ build the same way.
+#
+# The Mac app is signed and notarized when these repository secrets exist
+# (see transcribe/README.md, "Signing the Mac app"); otherwise it is ad-hoc
+# signed and macOS warns before the first launch:
+#   MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD,
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+name: Transcribe desktop release
+
+on:
+  push:
+    tags: ["transcribe-v*"]
+  workflow_dispatch:
+  # Pull requests that touch the app build the installers too, without releasing.
+  pull_request:
+    paths: ["transcribe/**", ".github/workflows/transcribe-release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: transcribe
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: transcribe/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/transcribe-v')
+        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#transcribe-v}"
+      - name: Set up Mac signing, if the secrets exist
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$MAC_CERT_P12_BASE64" ]; then
+            echo "Signing with the Developer ID certificate."
+            {
+              echo "CSC_LINK=$MAC_CERT_P12_BASE64"
+              echo "CSC_KEY_PASSWORD=$MAC_CERT_PASSWORD"
+            } >> "$GITHUB_ENV"
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              echo "Notarizing with the Apple ID."
+              {
+                echo "APPLE_ID=$APPLE_ID"
+                echo "APPLE_APP_SPECIFIC_PASSWORD=$APPLE_APP_SPECIFIC_PASSWORD"
+                echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+              } >> "$GITHUB_ENV"
+            else
+              echo "::warning::Signed but not notarized: APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD or APPLE_TEAM_ID is missing."
+              echo "BUILDER_ARGS=-c.mac.notarize=false" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "::notice::No signing certificate, so the Mac app is ad-hoc signed and macOS will warn on first launch."
+            {
+              echo "CSC_IDENTITY_AUTO_DISCOVERY=false"
+              echo "BUILDER_ARGS=-c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false"
+            } >> "$GITHUB_ENV"
+          fi
+      - name: Build the installer
+        run: npm run dist -- $BUILDER_ARGS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transcribe-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            transcribe/release/*.exe
+            transcribe/release/*.dmg
+            transcribe/release/*.AppImage
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/transcribe-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Transcribe ${GITHUB_REF_NAME#transcribe-v}" \
+            --notes "Desktop app for transcribing guitar or piano recordings to tab and sheet music. Download the installer for your system below: .exe for Windows, .dmg for Mac (arm64 for Apple silicon, x64 for Intel), .AppImage for Linux. The transcription models are downloaded on first launch. See transcribe/README.md."

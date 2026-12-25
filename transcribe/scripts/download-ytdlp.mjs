@@ -20,10 +20,14 @@ const ASSETS = {
   "linux-x64": "yt-dlp_linux", "linux-arm64": "yt-dlp_linux_aarch64",
 };
 
-/** Where the downloaded program lives, for this platform. */
+/**
+ * Where the downloaded program lives, for this platform: transcribe/bin/, or
+ * the folder named by TRANSCRIBE_BIN (the desktop app sets it, because it
+ * cannot write inside its own package).
+ */
 export function localPath(platform = process.platform) {
-  const here = dirname(fileURLToPath(import.meta.url));
-  return join(here, "..", "bin", platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
+  const dir = process.env.TRANSCRIBE_BIN || join(dirname(fileURLToPath(import.meta.url)), "..", "bin");
+  return join(dir, platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
 }
 
 async function get(url) {
@@ -32,13 +36,11 @@ async function get(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-async function main() {
+/** Download, verify and install yt-dlp. Returns its version. Throws with a message for the user. */
+export async function installYtDlp(log = console.log) {
   const asset = ASSETS[`${process.platform}-${process.arch}`];
-  if (!asset) {
-    console.error(`There is no standalone yt-dlp for ${process.platform} ${process.arch}. Install it yourself (see the README); the page finds any yt-dlp on the PATH.`);
-    process.exit(1);
-  }
-  console.log(`Downloading ${asset} (about 35 MB)…`);
+  if (!asset) throw new Error(`There is no standalone yt-dlp for ${process.platform} ${process.arch}. Install it yourself (see the README); any yt-dlp on the PATH is found.`);
+  log(`Downloading ${asset} (about 35 MB)…`);
   const [sums, program] = await Promise.all([get(`${RELEASE}/SHA2-256SUMS`), get(`${RELEASE}/${asset}`)]);
   const want = sums.toString("utf8").split(/\r?\n/).map((l) => l.trim().split(/\s+/)).find((p) => p[1] === asset)?.[0];
   const got = createHash("sha256").update(program).digest("hex");
@@ -49,16 +51,19 @@ async function main() {
   rmSync(path, { force: true });
   renameSync(`${path}.part`, path);
   if (process.platform !== "win32") chmodSync(path, 0o755);
-  let version = "";
   try {
-    version = execFileSync(path, ["--version"], { encoding: "utf8", timeout: 60000 }).trim();
+    return execFileSync(path, ["--version"], { encoding: "utf8", timeout: 60000, windowsHide: true }).trim();
   } catch (e) {
-    console.error(`It was saved to ${path} but would not run: ${e.message.split("\n")[0]}\nOn Linux systems without glibc (such as Alpine), install yt-dlp with your package manager instead.`);
-    process.exit(1);
+    throw new Error(`yt-dlp was saved to ${path} but would not run: ${e.message.split("\n")[0]}\nOn Linux systems without glibc (such as Alpine), install yt-dlp with your package manager instead.`);
   }
-  console.log(`yt-dlp ${version} is in ${path}. Restart "npm run serve" and the YouTube link box will work.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e.message); process.exit(1); });
+  try {
+    const version = await installYtDlp();
+    console.log(`yt-dlp ${version} is in ${localPath()}. Restart "npm run serve" and the YouTube link box will work.`);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
 }
