@@ -4,12 +4,12 @@
 import { Midi } from "@tonejs/midi";
 import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
-import { MODELS } from "./models.js";
+import { MODELS, BEATS } from "./models.js";
 
 const $ = (id) => document.getElementById(id);
 // `out` is the model's raw output for `file`, kept so thresholds, tempo and
 // instrument can change without running the model again.
-const state = { file: null, doneFile: null, name: "", model: null, out: null, result: null, busy: false, again: false };
+const state = { file: null, doneFile: null, name: "", model: null, out: null, beatInfo: null, result: null, busy: false, again: false };
 const have = {}; // model id -> downloaded?
 let api = null;
 
@@ -58,10 +58,10 @@ function render() {
   const notes = model.decode(state.out, { onset: +$("onset").value, frame: +$("frame").value, instrument: inst });
   const res = notesToScore(notes, model.onsetRows(state.out), model.fps, {
     instrument: inst, bpm: bpmIn ? +bpmIn : null, title: state.name, frameToTime: model.frameToTime,
-    cleanup: model.cleanup && $("cleanup").checked,
+    cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
   });
   state.result = res;
-  $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM${bpmIn ? " (set)" : " (detected)"} · key ${res.key.name}`;
+  $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}`;
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
   for (const st of score.tracks[0].staves) {
     st.showStandardNotation = true;
@@ -90,9 +90,16 @@ async function transcribe() {
     const out = await model.run(audio,
       (p) => status(`Finding notes… ${Math.round(p * 100)}%`, p),
       (msg) => status(msg));
+    // Beats depend only on the file, so they are found once for each file.
+    let beatInfo = state.doneFile === file ? state.beatInfo : null;
+    if (!beatInfo && have.beats) {
+      status("Finding beats…", 0);
+      const audio22 = audio.sampleRate === BEATS.sampleRate ? audio : await decode(file, BEATS.sampleRate);
+      beatInfo = await BEATS.run(audio22, (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+    }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
-    Object.assign(state, { model, out, doneFile: file });
+    Object.assign(state, { model, out, beatInfo, doneFile: file });
     render();
     status(`Done in ${secs} s with ${model.label} (${out.backend}).`, 1);
   } catch (e) {
@@ -147,10 +154,14 @@ async function listModels() {
     opt.disabled = !have[m.id];
     sel.append(opt);
   }
+  have.beats = await BEATS.available();
   const missing = ["guitar", "piano"].filter((id) => !have[id]);
-  $("modelHint").textContent = missing.length
-    ? `The ${missing.join(" and ")} model${missing.length > 1 ? "s are" : " is"} not downloaded, so Basic Pitch is used instead. Run "npm run models" in transcribe/ to get ${missing.length > 1 ? "them" : "it"}.`
-    : "Auto uses the guitar or piano model to match the instrument.";
+  const hints = [missing.length
+    ? `The ${missing.join(" and ")} model${missing.length > 1 ? "s are" : " is"} not downloaded, so Basic Pitch is used instead.`
+    : "Auto uses the guitar or piano model to match the instrument."];
+  if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
+  if (missing.length || !have.beats) hints.push('Run "npm run models" in transcribe/ to get what is missing.');
+  $("modelHint").textContent = hints.join(" ");
 }
 
 function init() {

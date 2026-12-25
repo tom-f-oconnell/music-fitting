@@ -25,7 +25,7 @@
     <label>Note model
       <select id="model"><option value="auto">Auto</option></select>
     </label>
-    <label>Tempo <input id="bpm" type="number" min="30" max="300" placeholder="auto" size="5"> BPM</label>
+    <label title="Leave empty to use the detected beats. A tempo typed here replaces them and assumes 4/4.">Tempo <input id="bpm" type="number" min="30" max="300" placeholder="auto" size="5"> BPM</label>
     <label id="showTabLabel"><input id="showTab" type="checkbox" checked> Show tab</label>
   </div>
   <p id="modelHint" class="hint"></p>
@@ -55,6 +55,7 @@
   Proof of concept. Notes: <a href="https://github.com/spotify/basic-pitch">Spotify Basic Pitch</a> (Apache-2.0),
   or when downloaded the guitar model of <a href="https://arxiv.org/abs/2402.15258">Riley et al.</a> (MIT) and the piano model of
   <a href="https://github.com/bytedance/piano_transcription">Kong et al.</a> (CC BY 4.0, converted to ONNX without its pedal part).
+  Beats, when downloaded: <a href="https://github.com/CPJKU/beat_this">Beat This!</a> (MIT).
   Notation: <a href="https://alphatab.net">alphaTab</a> (MPL-2.0). Rhythm, fingering and key are simple heuristics; see README.
 </footer>
 <script type="module" src="app.js"></script>

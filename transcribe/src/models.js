@@ -4,6 +4,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { BasicPitch, outputToNotesPoly, addPitchBendsToNoteEvents, noteFramesToTime } from "@spotify/basic-pitch";
 import * as crnn from "./crnn.js";
+import * as beatthis from "./beatthis.js";
 
 // Basic Pitch's own frame-to-time mapping (it trims an overlap per 2 s window).
 const BP_SR = 22050, BP_HOP = 256, BP_FPS = Math.floor(BP_SR / BP_HOP);
@@ -107,4 +108,30 @@ export const MODELS = {
   "basic-pitch": basicPitch,
   guitar: crnnModel({ id: "guitar", label: "Guitar model (Riley et al.)", file: "guitar_crnn.onnx" }),
   piano: crnnModel({ id: "piano", label: "Piano model (Kong et al.)", file: "piano_kong.onnx" }),
+};
+
+const beatsUrl = new URL("./models/beat_this.onnx", document.baseURI).href;
+
+/** The beat tracker. It runs beside whichever note model is in use. */
+export const BEATS = {
+  label: "Beat This!",
+  sampleRate: beatthis.SAMPLE_RATE,
+  async available() {
+    try { return (await fetch(beatsUrl, { method: "HEAD" })).ok; } catch { return false; }
+  },
+  /** audio: an AudioBuffer at 22.05 kHz. Returns {beats, downbeats} in seconds. */
+  async run(audio, onProgress, onStatus = () => {}) {
+    const o = await loadOrt();
+    if (!sessions.has("beats")) {
+      onStatus("Loading the beat tracker (about 80 MB the first time)…");
+      sessions.set("beats", await o.InferenceSession.create(beatsUrl, { executionProviders: ["wasm"] }));
+    }
+    const session = sessions.get("beats");
+    const spect = beatthis.logMel(audio.getChannelData(0));
+    const out = await beatthis.runChunks(spect, async (chunk, frames) => {
+      const res = await session.run({ spect: new o.Tensor("float32", chunk, [1, frames, beatthis.N_MELS]) });
+      return { beat: res.beat.data, downbeat: res.downbeat.data };
+    }, onProgress);
+    return beatthis.decodeBeats(out);
+  },
 };

@@ -31,6 +31,16 @@
           "sha256": "c24719fae0be35ec135182d1cd39662815ae754a1a6f43ffe6116fef65314812"
         }
       ]
+    },
+    "beats": {
+      "about": "Beat This! beat and downbeat tracker (final0 checkpoint), Foscarin, Schlüter and Widmer, ISMIR 2024. Weights MIT.",
+      "files": [
+        {
+          "name": "beat_this.onnx",
+          "bytes": 83106043,
+          "sha256": "66f856129d70b3540aeef9b9cdf0fd7f96d24fd676810f110a7547ec332a511a"
+        }
+      ]
     }
   }
 }

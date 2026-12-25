@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Download the dedicated guitar and piano transcription models (about 100 MB
+// Download the guitar and piano transcription models and the beat tracker (80 to 100 MB
 // each) into transcribe/models/, and check each file's size and SHA-256.
 //
-//   node scripts/download-models.mjs            both models
-//   node scripts/download-models.mjs guitar     only one (guitar | piano)
+//   node scripts/download-models.mjs            all three models
+//   node scripts/download-models.mjs guitar     only one (guitar | piano | beats)
 //   node scripts/download-models.mjs --check    verify what is there, download nothing
 //
 // Files that are already present and correct are skipped. Needs Node 18+.

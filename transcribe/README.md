@@ -11,14 +11,15 @@ Needs Node 18 or newer.
 ```sh
 cd transcribe
 npm install
-npm run models     # downloads the guitar and piano models, about 200 MB
+npm run models     # downloads the guitar, piano and beat models, about 280 MB
 npm run serve      # http://localhost:8123, rebuilds on change
 ```
 
 `npm run models` is optional: without it the page uses the small built-in
-general model (Basic Pitch), which is much less accurate (see below). It
+general model (Basic Pitch) and estimates beats from note onsets, both of
+which are much less accurate (see below). It
 fetches pinned files from Hugging Face into `models/` and checks each one's
-SHA-256. `npm run models guitar` or `piano` fetches one, and
+SHA-256. `npm run models guitar`, `piano` or `beats` fetches one, and
 `npm run models -- --check` verifies what is there. The list is in
 `scripts/models.json`.
 
@@ -36,9 +37,10 @@ npm run eval -- guitar guitar,basic-pitch clip.wav    # score against known note
 |---|---|---|---|
 | Guitar CRNN, [Riley et al. 2024](https://arxiv.org/abs/2402.15258) (GAPS checkpoint) | guitar | 99 MB | MIT |
 | High-resolution piano transcription, [Kong et al. 2021](https://github.com/bytedance/piano_transcription) | piano | 99 MB | CC BY 4.0 |
+| [Beat This!](https://github.com/CPJKU/beat_this), Foscarin, Schlüter and Widmer 2024 (`final0` checkpoint) | beats and bar lines | 83 MB | MIT |
 | [Basic Pitch](https://github.com/spotify/basic-pitch-ts), Spotify | anything | 0.9 MB, bundled | Apache-2.0 |
 
-The first two are ONNX conversions published at
+The first three are ONNX conversions published at
 [baroned/musicnote-ondevice-models](https://huggingface.co/baroned/musicnote-ondevice-models)
 by a third party, not by the models' authors. The piano conversion leaves out
 the pedal part of the model. They run with
@@ -63,8 +65,24 @@ headless Chromium, on real recordings:
 This is a small sample. GuitarSet is not in the guitar model's training data;
 the MAESTRO pieces are from the split the piano model was not trained on.
 
-Speed, on 4 CPU cores: about 0.7 s per second of audio for either dedicated
-model, and about twice that on one thread. Threads need a cross-origin
+Beats, on 16 GuitarSet clips (players 00 and 04), with the guitar model's
+notes. A beat or bar line counts as right within 70 ms:
+
+| | Beat This! | From note onsets (the fallback) |
+|---|---|---|
+| Beat F-measure, 8 chord-playing clips | 94% | 33% |
+| Beat F-measure, 8 solo clips | 51% | 53% |
+| Bar-line F-measure, all 16 | 58% | 19% |
+| Tempo right | 13 of 16 | 14 of 16 |
+
+On chord playing the fallback often finds the right tempo but lands on the
+off-beats, which Beat This! fixes. Single-line solos, recorded here without
+the backing track they were played to, remain hard for both, and all three
+of Beat This!'s tempo errors are half tempo. The log-mel front end in
+`src/beatthis.js` matches torchaudio's to 1e-4.
+
+Speed, on 4 CPU cores: about 0.7 s per second of audio for a note model plus
+the beat tracker, and about twice that on one thread. Threads need a cross-origin
 isolated page, which `npm run serve` and the FastAPI mount provide by sending
 COOP and COEP headers; a plain static server gives one thread.
 
@@ -80,9 +98,13 @@ COOP and COEP headers; a plain static server gives one thread.
    The thresholds can be changed without rerunning the model.
 3. **Cleanup** (`src/cleanup.js`, Basic Pitch only). Joins notes the decoder
    split in two and drops quiet notes sitting a harmonic above a louder one.
-4. **Beats** (`src/rhythm.js`). An Ellis (2007) dynamic-programming beat
-   tracker runs on the model's onset output. The tempo can be set by hand.
-   4/4 is assumed; the downbeat is the beat with the most bass onsets.
+4. **Beats** (`src/beatthis.js`). Beat This! gives beats and downbeats from a
+   log-mel spectrogram. The tempo is the median beat gap; bars have 4 beats
+   unless the downbeats clearly fall every 3, and start where most downbeats
+   agree. If the model is not downloaded, or a tempo is typed in, an Ellis
+   (2007) dynamic-programming tracker on the note model's onset output is
+   used instead (`src/rhythm.js`), with 4/4 assumed and the downbeat guessed
+   from where bass notes fall.
 5. **Quantizing.** Note starts and ends snap to a 16th-note grid laid over the
    tracked beats. Notes that start together become a chord, held until the next
    chord: one voice per staff.
@@ -98,13 +120,12 @@ COOP and COEP headers; a plain static server gives one thread.
 
 ## Known limits
 
-- The notes are now much better than the notation. The tempo was wrong on 4
-  of 12 GuitarSet runs (double time, or 4/3 of the true tempo on swing), and
-  a wrong tempo makes the rhythm unreadable. Set the tempo by hand when that
-  happens. Beat This! (MIT, also available as ONNX) is the obvious upgrade.
+- Rhythm is still the weakest part. Beats are reliable on strummed or
+  chordal playing and unreliable on sparse single-line playing; when they are
+  wrong the notation is hard to read. Typing a tempo helps only if the
+  playing is steady.
 - One voice per staff: a bass note held under a moving melody is cut short.
-- 4/4 only, no swing or triplets, no tempo changes beyond what the beat tracker
-  follows.
+- 3/4 or 4/4 only, one metre for the whole piece, no swing or triplets.
 - Piano hands are split at a fixed pitch, and the sustain pedal is not read.
 - String and fret choices are not checked against real tabs.
 - WebGPU is not tried; the dedicated models run on WebAssembly only.

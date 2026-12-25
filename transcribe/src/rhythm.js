@@ -92,16 +92,17 @@ export function timeToBeat(time, beats) {
 /**
  * Snap notes to a grid of `subdiv` slots per beat.
  * notes: [{start, end, pitch, velocity}] in seconds.
- * Returns {notes: [{slot, dur, pitch, velocity}], slotsPerBar} with slot 0 on
- * a downbeat (4/4 assumed).
+ * Returns {notes: [{slot, dur, pitch, velocity}], slotsPerBar, downbeat} with
+ * slot 0 on a downbeat; `downbeat` is the index into `beats`, modulo
+ * beatsPerBar, of the beats that start a bar. Without `downbeat` it is guessed from where the bass notes fall.
  */
-export function quantize(notes, beats, { subdiv = 4, beatsPerBar = 4 } = {}) {
+export function quantize(notes, beats, { subdiv = 4, beatsPerBar = 4, downbeat = null } = {}) {
   const q = notes.map((n) => {
     const s = Math.round(timeToBeat(n.start, beats) * subdiv);
     const e = Math.round(timeToBeat(n.end, beats) * subdiv);
     return { slot: s, dur: Math.max(1, e - s), pitch: n.pitch, velocity: n.velocity ?? 0.8 };
   });
-  if (!q.length) return { notes: q, slotsPerBar: subdiv * beatsPerBar };
+  if (!q.length) return { notes: q, slotsPerBar: subdiv * beatsPerBar, downbeat: downbeat ?? 0 };
   const slotsPerBar = subdiv * beatsPerBar;
   // Choose which beat is the downbeat: the one carrying the most (and lowest)
   // note onsets.
@@ -118,14 +119,15 @@ export function quantize(notes, beats, { subdiv = 4, beatsPerBar = 4 } = {}) {
   const first = Math.min(...q.map((n) => n.slot));
   // Recordings usually start on a downbeat, so give the first note's beat a head start.
   scores[beatOf(first)] += 0.25 * Math.max(...scores);
-  const down = scores.indexOf(Math.max(...scores));
+  // A known downbeat (an index into `beats`, modulo beatsPerBar) overrides the guess.
+  const down = downbeat ?? scores.indexOf(Math.max(...scores));
   // Shift so the downbeat lands on slot 0 and the first bar is the one
   // holding the first note.
   let shift = -down * subdiv;
   const firstBar = Math.floor((first + shift) / slotsPerBar);
   shift -= firstBar * slotsPerBar;
   for (const n of q) n.slot += shift;
-  return { notes: q, slotsPerBar };
+  return { notes: q, slotsPerBar, downbeat: down };
 }
 
 /**

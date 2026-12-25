@@ -8,7 +8,9 @@
 // Arguments: the instrument, a comma-separated list of note models
 // (guitar | piano | basic-pitch), then audio files. Beside each audio file
 // there must be its true notes, with the same name: a .mid or .midi file, or
-// a .json file holding {"notes": [[onsetSeconds, midiPitch], ...]}.
+// a .json file holding {"notes": [[onsetSeconds, midiPitch], ...]}. A .json
+// file may also hold "beats" and "downbeats": [seconds, ...]; the detected
+// beats and bar lines are then scored too, each counting as right within 70 ms.
 //
 // A detected note counts as right when its pitch matches and its onset is
 // within 50 ms, the usual "note onset" F-measure. Needs Playwright, which is
@@ -31,10 +33,13 @@ function truthFor(file) {
   for (const ext of [".mid", ".midi"]) {
     if (existsSync(stem + ext)) {
       const midi = new midiPkg.Midi(readFileSync(stem + ext));
-      return midi.tracks.flatMap((t) => t.notes).map((n) => [n.time, n.midi]);
+      return { notes: midi.tracks.flatMap((t) => t.notes).map((n) => [n.time, n.midi]) };
     }
   }
-  if (existsSync(`${stem}.json`)) return JSON.parse(readFileSync(`${stem}.json`, "utf8")).notes.map((n) => [n[0], n[1]]);
+  if (existsSync(`${stem}.json`)) {
+    const json = JSON.parse(readFileSync(`${stem}.json`, "utf8"));
+    return { notes: json.notes.map((n) => [n[0], n[1]]), beats: json.beats, downbeats: json.downbeats };
+  }
   throw new Error(`No true notes for ${file}: expected ${stem}.mid, .midi or .json`);
 }
 
@@ -52,6 +57,11 @@ export function score(truth, detected, tolerance = 0.05) {
   const precision = detected.length ? hits / detected.length : 0;
   const recall = truth.length ? hits / truth.length : 0;
   return { precision, recall, f: precision + recall ? (2 * precision * recall) / (precision + recall) : 0 };
+}
+
+/** Beat F-measure: each true beat matches at most one detected beat within the tolerance. */
+export function scoreBeats(truth, detected, tolerance = 0.07) {
+  return score(truth.map((t) => [t, 0]), detected.map((t) => ({ start: t, pitch: 0 })), tolerance);
 }
 
 let chromium;
@@ -76,9 +86,10 @@ if (missing.length) {
 await page.selectOption("#instrument", instrument);
 
 const totals = Object.fromEntries(models.map((m) => [m, []]));
-console.log(`${"file".padEnd(28)} ${"model".padEnd(12)}  prec   rec     F  notes found/true  time`);
+const beatScores = [], barScores = [];
+console.log(`${"file".padEnd(28)} ${"model".padEnd(12)}  prec   rec     F  notes found/true  beat F  bar F  metre  tempo  time`);
 for (const file of files) {
-  const truth = truthFor(file);
+  const { notes: truth, beats: trueBeats, downbeats: trueBars } = truthFor(file);
   for (const model of models) {
     await page.selectOption("#model", model);
     await page.setInputFiles("#file", file);
@@ -91,7 +102,14 @@ for (const file of files) {
     const detected = await page.evaluate(() => window.transcribeState.result.notes.map((n) => ({ start: n.start, pitch: n.pitch })));
     const s = score(truth, detected);
     totals[model].push(s);
-    console.log(`${basename(file).slice(0, 28).padEnd(28)} ${model.padEnd(12)} ${pct(s.precision)} ${pct(s.recall)} ${pct(s.f)}  ${String(detected.length).padStart(5)}/${String(truth.length).padEnd(5)}      ${(status.match(/Done in ([\d.]+ s)/) || [])[1] || ""}`);
+    const found = await page.evaluate(() => { const r = window.transcribeState.result; return { beats: r.beats, downbeats: r.downbeats, bpm: r.bpm, beatsPerBar: r.beatsPerBar }; });
+    // Score beats inside the span the truth covers.
+    const b = trueBeats ? scoreBeats(trueBeats, found.beats.filter((t) => t >= trueBeats[0] - 0.07 && t <= trueBeats.at(-1) + 0.07)) : null;
+    const inSpan = (t) => t >= trueBeats[0] - 0.07 && t <= trueBeats.at(-1) + 0.07;
+    const d = trueBars && trueBeats ? scoreBeats(trueBars, found.downbeats.filter(inSpan)) : null;
+    if (b && model === models[0]) beatScores.push(b.f);
+    if (d && model === models[0]) barScores.push(d.f);
+    console.log(`${basename(file).slice(0, 28).padEnd(28)} ${model.padEnd(12)} ${pct(s.precision)} ${pct(s.recall)} ${pct(s.f)}  ${String(detected.length).padStart(5)}/${String(truth.length).padEnd(5)}      ${b ? pct(b.f) : "    -"}  ${d ? pct(d.f) : "    -"}    ${found.beatsPerBar}/4  ${String(Math.round(found.bpm)).padStart(5)}  ${(status.match(/Done in ([\d.]+ s)/) || [])[1] || ""}`);
   }
 }
 for (const [model, all] of Object.entries(totals)) {
@@ -99,4 +117,6 @@ for (const [model, all] of Object.entries(totals)) {
   const mean = (k) => all.reduce((a, s) => a + s[k], 0) / all.length;
   console.log(`${"MEAN".padEnd(28)} ${model.padEnd(12)} ${pct(mean("precision"))} ${pct(mean("recall"))} ${pct(mean("f"))}`);
 }
+const mean = (xs) => pct(xs.reduce((a, x) => a + x, 0) / xs.length);
+if (beatScores.length > 1) console.log(`MEAN beat F ${mean(beatScores)}${barScores.length ? `, bar F ${mean(barScores)}` : ""} (${models[0]})`);
 await browser.close();
