@@ -384,6 +384,10 @@ def create_app(jobs_dir: str | None = None, data_dir: str | None = None) -> Fast
     def value_error(_, exc):
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
+    # The in-browser transcription page (transcribe/), once built with `npm run build`.
+    transcribe_dist = os.path.join(os.path.dirname(__file__), "..", "..", "transcribe", "dist")
+    if os.path.isdir(transcribe_dist):
+        app.mount("/transcribe", RevalidatedStaticFiles(directory=transcribe_dist, html=True), name="transcribe")
     app.mount("/", RevalidatedStaticFiles(directory=STATIC, html=True), name="static")
     return app
 

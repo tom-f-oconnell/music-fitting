@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcribe guitar or piano</title>
+<meta name="claude:search" content="A page that turns a recording or video of solo guitar or piano into guitar tab or sheet music, entirely in the browser. You drop in a file, it finds the notes, beats and key, and shows playable notation you can listen to and export as MusicXML or MIDI. Similar to audio-to-tab and audio-to-MIDI transcription tools.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Transcribe guitar or piano</h1>
+  <p>Drop a recording of a solo guitar or piano, or a video of one. Everything runs in this browser tab; nothing is uploaded.</p>
+</header>
+
+<section class="controls">
+  <label id="drop" class="drop">
+    <input id="file" type="file" accept="audio/*,video/*">
+    <span>Choose or drop an audio or video file</span>
+  </label>
+  <div class="row">
+    <label>Instrument
+      <select id="instrument"><option value="guitar">Guitar (tab + notation)</option><option value="piano">Piano (grand staff)</option></select>
+    </label>
+    <label>Tempo <input id="bpm" type="number" min="30" max="300" placeholder="auto" size="5"> BPM</label>
+    <label id="showTabLabel"><input id="showTab" type="checkbox" checked> Show tab</label>
+  </div>
+  <details>
+    <summary>Note detection settings</summary>
+    <label>Onset threshold <input id="onset" type="range" min="0.1" max="0.9" step="0.05" value="0.5"> <span id="onsetVal">0.5</span></label>
+    <label>Note threshold <input id="frame" type="range" min="0.1" max="0.9" step="0.05" value="0.3"> <span id="frameVal">0.3</span></label>
+    <label><input id="cleanup" type="checkbox" checked> Merge split notes and drop likely overtones</label>
+    <p class="hint">Lower values find quieter notes but add false ones. Changing these does not rerun the model.</p>
+  </details>
+  <div class="progress"><div id="bar"></div></div>
+  <p id="status">Waiting for a file.</p>
+</section>
+
+<section id="results" hidden>
+  <div class="row">
+    <button id="play">Play</button>
+    <button id="dlXml">Download MusicXML</button>
+    <button id="dlMidi">Download MIDI</button>
+    <button id="copyXml">Copy MusicXML</button>
+    <span id="info"></span>
+  </div>
+</section>
+<div id="scoreWrap"><div id="score"></div></div>
+
+<footer>
+  Proof of concept. Notes: <a href="https://github.com/spotify/basic-pitch">Spotify Basic Pitch</a> (Apache-2.0).
+  Notation: <a href="https://alphatab.net">alphaTab</a> (MPL-2.0). Rhythm, fingering and key are simple heuristics; see README.
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
