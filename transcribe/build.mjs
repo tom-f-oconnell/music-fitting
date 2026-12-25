@@ -1,6 +1,7 @@
 // Bundle the page into dist/ and copy the models and the libraries' own files
 // next to it. `node build.mjs --serve` also serves dist/ on
-// http://localhost:8123 (or --port N) and rebuilds on change.
+// http://localhost:8123 (or --port N), rebuilds on change, and answers
+// /api/link, which downloads the audio of a YouTube link (scripts/link-helper.mjs).
 import * as esbuild from "esbuild";
 import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -56,7 +57,16 @@ if (serve) {
     ".json": "application/json", ".wasm": "application/wasm", ".woff": "font/woff", ".woff2": "font/woff2", ".map": "application/json",
   };
   const root = resolve(out);
-  const server = createServer((req, res) => {
+  const { handleLink } = await import("./scripts/link-helper.mjs");
+  const server = createServer(async (req, res) => {
+    try {
+      if (await handleLink(req, res)) return;
+    } catch (e) {
+      console.error(e);
+      if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "The link helper failed. See the server's terminal." }));
+      return;
+    }
     let path = normalize(join(root, decodeURIComponent(new URL(req.url, "http://x").pathname)));
     if (!path.startsWith(root)) { res.writeHead(403).end(); return; }
     if (existsSync(path) && statSync(path).isDirectory()) path = join(path, "index.html");

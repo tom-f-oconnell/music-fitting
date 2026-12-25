@@ -5,6 +5,7 @@
   "description": "In-browser guitar and piano transcription to tab and sheet music (proof of concept)",
   "scripts": {
     "models": "node scripts/download-models.mjs",
+    "ytdlp": "node scripts/download-ytdlp.mjs",
     "build": "node build.mjs",
     "serve": "node build.mjs --serve",
     "test": "node --test test/*.test.mjs",

@@ -148,10 +148,43 @@ async function transcribe() {
   }
 }
 
+/** Ask the local server whether it can download links, and show the link box if so. */
+async function findLinkHelper() {
+  try {
+    const res = await fetch("./api/link");
+    const info = res.ok && res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    if (!info) return; // a plain static server: no helper
+    $("linkRow").hidden = false;
+    if (!info.available) {
+      $("link").disabled = $("linkGo").disabled = true;
+      $("link").placeholder = 'Run "npm run ytdlp", then restart the server';
+    }
+  } catch { /* no helper */ }
+}
+
+/** Have the local server download a link's audio, then transcribe it like a dropped file. */
+async function handleLink(link) {
+  if (!link || state.busy) return;
+  $("linkGo").disabled = true;
+  status("Downloading the audio… (this can take a minute)");
+  try {
+    const res = await fetch(`./api/link?url=${encodeURIComponent(link)}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `The server answered ${res.status}.`);
+    const title = decodeURIComponent(res.headers.get("x-title") || "audio");
+    const blob = await res.blob();
+    handleFile(new File([blob], title, { type: blob.type }));
+  } catch (e) {
+    status(`Failed: ${e.message || e}`);
+  } finally {
+    $("linkGo").disabled = false;
+  }
+}
+
 function handleFile(file) {
   if (!file) return;
   state.file = file;
-  state.name = file.name.replace(/\.[^.]+$/, "");
+  // Drop a file extension, but not the end of a title such as "Op. 9 No. 2".
+  state.name = file.name.replace(/\.[A-Za-z0-9]{2,5}$/, "");
   transcribe();
 }
 
@@ -212,6 +245,8 @@ function init() {
   window.transcribeState = state;
 
   const ready = listModels();
+  findLinkHelper();
+  $("linkRow").addEventListener("submit", async (e) => { e.preventDefault(); await ready; handleLink($("link").value.trim()); });
   $("file").addEventListener("change", async (e) => { await ready; handleFile(e.target.files[0]); });
   const drop = $("drop");
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });

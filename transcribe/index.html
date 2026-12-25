@@ -18,6 +18,11 @@
     <input id="file" type="file" accept="audio/*,video/*">
     <span>Choose or drop an audio or video file</span>
   </label>
+  <form id="linkRow" class="row" hidden>
+    <label for="link">or a YouTube link</label>
+    <input id="link" type="url" placeholder="https://www.youtube.com/watch?v=…" size="42" autocomplete="off">
+    <button id="linkGo" type="submit">Fetch audio</button>
+  </form>
   <div class="row">
     <label>Instrument
       <select id="instrument"><option value="guitar">Guitar (tab + sheet music)</option><option value="piano">Piano (sheet music)</option></select>

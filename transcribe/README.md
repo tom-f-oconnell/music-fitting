@@ -48,7 +48,8 @@ npm run models     # the models, about 570 MB; safe to rerun if interrupted
 npm run serve      # starts the page and keeps running
 ```
 
-Then open <http://localhost:8123> and drop in an audio or video file. Stop the
+Then open <http://localhost:8123> and drop in an audio or video file (or see
+"YouTube links" below). Stop the
 server with Ctrl+C. Next time, only `npm run serve` is needed.
 
 `npm run models` fetches pinned files from Hugging Face into `models/` and
@@ -66,6 +67,35 @@ list is in `scripts/models.json`.
 
 If port 8123 is taken, or `npm run serve` fails, see Troubleshooting at the
 end.
+
+### YouTube links (optional)
+
+A page in a browser cannot fetch YouTube's audio by itself, so `npm run serve`
+includes a small helper that downloads it with
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) and hands it to the page. Get
+yt-dlp once with:
+
+```sh
+npm run ytdlp      # yt-dlp's standalone program, about 35 MB, into bin/
+```
+
+Then restart `npm run serve`. A "or a YouTube link" box appears above the
+settings: paste a link, press "Fetch audio", and it is transcribed like a
+dropped file.
+
+- Nothing else needs installing. The download is yt-dlp's own release for
+  Windows, macOS or Linux, checked against the release's SHA-256 list, and it
+  does not need Python. If you already have yt-dlp on your PATH (`winget
+  install yt-dlp`, `brew install yt-dlp`, `pip install yt-dlp`), that is used
+  and you can skip this step. `YT_DLP=/path/to/yt-dlp` names another copy.
+- Run `npm run ytdlp` again when links start failing. YouTube changes often
+  and an old yt-dlp stops working.
+- The helper only exists under `npm run serve`. A static copy of `dist/`, or
+  the FastAPI mount, has no link box. It listens on your own machine only,
+  answers only the page itself, accepts only YouTube addresses, skips videos
+  longer than 20 minutes, and deletes the audio once the page has it.
+- Use it for recordings you are allowed to download, such as your own
+  uploads. Downloading other videos can be against YouTube's terms.
 
 ### Other commands
 
@@ -226,6 +256,9 @@ COOP and COEP headers; a plain static server gives one thread.
   0.7 s per second of audio, and about 1.5 s per second with instrument
   isolation, on 4 cores. The first run of each model also loads it, which
   takes a few seconds.
+- **A YouTube link fails.** The message under the box is yt-dlp's own. Run
+  `npm run ytdlp` to update it and restart `npm run serve`. Age-restricted
+  and private videos need a sign-in and will not work.
 - **A video will not open.** The browser must be able to play it; MP4 (H.264
   with AAC) and WebM work. Convert others with ffmpeg first.
 
