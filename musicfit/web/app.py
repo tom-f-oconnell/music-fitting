@@ -125,6 +125,16 @@ class RevalidatedStaticFiles(StaticFiles):
         return response
 
 
+class IsolatedStaticFiles(RevalidatedStaticFiles):
+    """Static files for a cross-origin isolated page, which lets its WebAssembly use threads."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+        return response
+
+
 class DemoRequest(BaseModel):
     seed: int = 1
     length: float = Field(3.0, ge=1.0, le=8.0)
@@ -384,6 +394,10 @@ def create_app(jobs_dir: str | None = None, data_dir: str | None = None) -> Fast
     def value_error(_, exc):
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
+    # The in-browser transcription page (transcribe/), once built with `npm run build`.
+    transcribe_dist = os.path.join(os.path.dirname(__file__), "..", "..", "transcribe", "dist")
+    if os.path.isdir(transcribe_dist):
+        app.mount("/transcribe", IsolatedStaticFiles(directory=transcribe_dist, html=True), name="transcribe")
     app.mount("/", RevalidatedStaticFiles(directory=STATIC, html=True), name="static")
     return app
 

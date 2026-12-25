@@ -1,0 +1,57 @@
+{
+  "source": "https://huggingface.co/baroned/musicnote-ondevice-models",
+  "revision": "fb6a270d0492862389958c898d7def780ad6ccff",
+  "models": {
+    "guitar": {
+      "about": "Guitar transcription CRNN (GAPS checkpoint), Riley et al. 2024, arXiv:2402.15258. Weights MIT.",
+      "files": [
+        {
+          "name": "guitar_crnn.onnx",
+          "bytes": 980468,
+          "sha256": "8c3d54228e834e7ee72ea04c43babb106cc0bd9f1ca7315a1e6c46b67d43ae14"
+        },
+        {
+          "name": "guitar_crnn.onnx.data",
+          "bytes": 98705408,
+          "sha256": "a9eb1e2b466230102b1ada67ea7b13da5644d4aec213475899ecc9deac8ce484"
+        }
+      ]
+    },
+    "piano": {
+      "about": "High-resolution piano transcription, Kong et al. 2021 (note model only). Weights CC BY 4.0, Zenodo 4034264.",
+      "files": [
+        {
+          "name": "piano_kong.onnx",
+          "bytes": 980322,
+          "sha256": "ad4b7b49ac0e34e1b429d44fde4b95907eb817830c52a6829b7db67594dd0140"
+        },
+        {
+          "name": "piano_kong.onnx.data",
+          "bytes": 98705408,
+          "sha256": "c24719fae0be35ec135182d1cd39662815ae754a1a6f43ffe6116fef65314812"
+        }
+      ]
+    },
+    "beats": {
+      "about": "Beat This! beat and downbeat tracker (final0 checkpoint), Foscarin, Schlüter and Widmer, ISMIR 2024. Weights MIT.",
+      "files": [
+        {
+          "name": "beat_this.onnx",
+          "bytes": 83106043,
+          "sha256": "66f856129d70b3540aeef9b9cdf0fd7f96d24fd676810f110a7547ec332a511a"
+        }
+      ]
+    },
+    "separator": {
+      "about": "HT Demucs 6-stem source separation (htdemucs_6s), Rouard, Massa and Défossez 2023. Weights MIT. Only needed to isolate an instrument from a full song.",
+      "url": "https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/0c850a01007f48d94900b21b49a0d0ae1a17239f",
+      "files": [
+        {
+          "name": "htdemucs_6s.onnx",
+          "bytes": 284797240,
+          "sha256": "a3f5050696cda4b2344d465123acb21ee699dad7d0634dba1d282497a04ac86a"
+        }
+      ]
+    }
+  }
+}

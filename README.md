@@ -84,6 +84,15 @@ venv/bin/pip install -r requirements-tools.txt
 venv/bin/pip install --no-deps basic-pitch
 ```
 
+## Transcribing guitar or piano in the browser
+
+`transcribe/` is a separate, client-side page that turns a recording (or video)
+of solo guitar or piano into tab or sheet music, with dedicated guitar,
+piano, beat-tracking and source-separation models on ONNX Runtime Web (downloaded by `npm run models`) and alphaTab.
+It needs Node, not Python; see
+[transcribe/README.md](transcribe/README.md). Once built, the web app above also
+serves it at `/transcribe/`.
+
 ## Command line and configuration
 
 ```

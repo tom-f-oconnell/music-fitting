@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcribe guitar or piano</title>
+<meta name="claude:search" content="A page that turns a recording or video of solo guitar or piano into guitar tab or sheet music, entirely in the browser. You drop in a file, it finds the notes, beats and key, and shows playable notation you can listen to and export as MusicXML or MIDI. Similar to audio-to-tab and audio-to-MIDI transcription tools.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Transcribe guitar or piano</h1>
+  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. Everything runs in this browser tab; nothing is uploaded.</p>
+</header>
+
+<section class="controls">
+  <label id="drop" class="drop">
+    <input id="file" type="file" accept="audio/*,video/*">
+    <span>Choose or drop an audio or video file</span>
+  </label>
+  <div class="row">
+    <label>Instrument
+      <select id="instrument"><option value="guitar">Guitar (tab + sheet music)</option><option value="piano">Piano (sheet music)</option></select>
+    </label>
+    <label>Note model
+      <select id="model"><option value="auto">Auto</option></select>
+    </label>
+    <label title="Leave empty to use the detected beats. A tempo typed here replaces them and assumes 4/4.">Tempo <input id="bpm" type="number" min="30" max="300" placeholder="auto" size="5"> BPM</label>
+    <label title="For a song with other instruments or singing. Slow: several times the length of the song."><input id="isolate" type="checkbox"> Full song: isolate the instrument first</label>
+    <label id="showTabLabel"><input id="showTab" type="checkbox" checked> Show tab</label>
+  </div>
+  <p id="modelHint" class="hint"></p>
+  <details>
+    <summary>Note detection settings</summary>
+    <label>Onset threshold <input id="onset" type="range" min="0.1" max="0.9" step="0.05" value="0.5"> <span id="onsetVal">0.5</span></label>
+    <label>Note threshold <input id="frame" type="range" min="0.1" max="0.9" step="0.05" value="0.3"> <span id="frameVal">0.3</span></label>
+    <label><input id="cleanup" type="checkbox" checked> Merge split notes and drop likely overtones (Basic Pitch only)</label>
+    <p class="hint">Lower values find quieter notes but add false ones. Changing these does not rerun the model. They reset when the model changes.</p>
+  </details>
+  <div class="progress"><div id="bar"></div></div>
+  <p id="status">Waiting for a file.</p>
+</section>
+
+<section id="results" hidden>
+  <div id="stemRow" class="row" hidden>
+    <span id="stemLabel"></span>
+    <audio id="stemAudio" controls></audio>
+  </div>
+  <div class="row">
+    <button id="play">Play</button>
+    <button id="dlXml">Download MusicXML</button>
+    <button id="dlMidi">Download MIDI</button>
+    <button id="copyXml">Copy MusicXML</button>
+    <span id="info"></span>
+  </div>
+</section>
+<div id="scoreWrap"><div id="score"></div></div>
+
+<footer>
+  Proof of concept. Notes: <a href="https://github.com/spotify/basic-pitch">Spotify Basic Pitch</a> (Apache-2.0),
+  or when downloaded the guitar model of <a href="https://arxiv.org/abs/2402.15258">Riley et al.</a> (MIT) and the piano model of
+  <a href="https://github.com/bytedance/piano_transcription">Kong et al.</a> (CC BY 4.0, converted to ONNX without its pedal part).
+  Beats, when downloaded: <a href="https://github.com/CPJKU/beat_this">Beat This!</a> (MIT).
+  Isolating an instrument, when downloaded: <a href="https://github.com/facebookresearch/demucs">HT Demucs</a> 6-stem (MIT).
+  Notation: <a href="https://alphatab.net">alphaTab</a> (MPL-2.0). Rhythm, fingering and key are simple heuristics; see README.
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 1rem 1.5rem 3rem; color: #222; }
+h1 { font-size: 1.5rem; margin: .5rem 0; }
+header p, .hint, footer { color: #555; }
+.controls, #results { display: flex; flex-direction: column; gap: .6rem; margin: 1rem 0; }
+.row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.drop { border: 2px dashed #999; border-radius: 8px; padding: 1.4rem; text-align: center; cursor: pointer; }
+.drop.over { background: #eef5ff; border-color: #3a7bd5; }
+.drop input { display: block; margin: 0 auto .5rem; }
+details label { display: block; margin: .3rem 0; }
+.progress { height: 6px; background: #eee; border-radius: 3px; overflow: hidden; }
+#bar { height: 100%; width: 0; background: #3a7bd5; transition: width .2s; }
+button { font: inherit; padding: .35rem .8rem; }
+#info { color: #444; }
+#scoreWrap { max-height: 75vh; overflow: auto; border-top: 1px solid #ddd; }
+footer { margin-top: 2rem; font-size: .85rem; }

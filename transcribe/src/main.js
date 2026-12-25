@@ -1,0 +1,233 @@
+// Page logic: decode the upload, run a note model, turn notes into notation,
+// and show it with alphaTab.
+
+import { Midi } from "@tonejs/midi";
+import * as alphaTab from "./alphatab/alphaTab.mjs";
+import { notesToScore } from "./pipeline.js";
+import { MODELS, BEATS, SEPARATOR } from "./models.js";
+import { wavBytes, KEEP } from "./separate.js";
+
+const $ = (id) => document.getElementById(id);
+// `out` is the model's raw output for `file`, kept so thresholds, tempo and
+// instrument can change without running the model again.
+const state = {
+  file: null, doneFile: null, doneKey: null, name: "", model: null, out: null, beatInfo: null, result: null, busy: false, again: false,
+  decoded: null, // {file, audio}: the file as decoded, at its own sample rate
+  stem: null, // {file, instrument, audio}: the isolated instrument, 44.1 kHz stereo
+};
+const have = {}; // model id -> downloaded?
+let api = null;
+
+function status(msg, pct = null) {
+  $("status").textContent = msg;
+  $("bar").style.width = pct === null ? "0" : `${Math.round(pct * 100)}%`;
+}
+
+/** Decode an audio or video file, at its own sample rate and channel count. */
+async function decodeFile(file) {
+  if (state.decoded?.file === file) return state.decoded.audio;
+  const ctx = new AudioContext();
+  try {
+    const audio = await ctx.decodeAudioData(await file.arrayBuffer());
+    state.decoded = { file, audio };
+    return audio;
+  } catch (e) {
+    throw new Error(`Could not read this file (${e.message || e}). Videos need a format your browser plays, such as MP4 or WebM.`);
+  } finally {
+    ctx.close();
+  }
+}
+
+/** Resample an AudioBuffer, mixing it to the given number of channels. */
+function resample(audio, sampleRate, channels = 1) {
+  const off = new OfflineAudioContext(channels, Math.ceil(audio.duration * sampleRate), sampleRate);
+  const src = off.createBufferSource();
+  src.buffer = audio;
+  src.connect(off.destination);
+  src.start();
+  return off.startRendering();
+}
+
+/** Whether to pull the instrument out of a full mix first. */
+const isolating = () => $("isolate").checked && have.separator;
+
+/** What a finished run depends on besides the file: rerun when this changes. */
+const runKey = () => `${chosenModel().id}|${isolating() ? $("instrument").value : ""}`;
+
+/** The instrument isolated from the mix, found once for each file and instrument. */
+async function isolate(file, audio, instrument) {
+  if (state.stem?.file === file && state.stem.instrument === instrument) return state.stem.audio;
+  status(`Isolating the ${instrument}…`, 0);
+  const mix = await resample(audio, SEPARATOR.sampleRate, 2);
+  const [left, right] = await SEPARATOR.run(mix, KEEP[instrument],
+    (p) => status(`Isolating the ${instrument}… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+  const stem = new AudioBuffer({ numberOfChannels: 2, length: left.length, sampleRate: SEPARATOR.sampleRate });
+  stem.copyToChannel(left, 0);
+  stem.copyToChannel(right, 1);
+  state.stem = { file, instrument, audio: stem };
+  const player = $("stemAudio");
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(new Blob([wavBytes([left, right], SEPARATOR.sampleRate)], { type: "audio/wav" }));
+  $("stemLabel").textContent = `Isolated ${instrument}:`;
+  return stem;
+}
+
+/** The model to use: the one picked, or on "auto" the instrument's own if downloaded. */
+function chosenModel() {
+  const pick = $("model").value, inst = $("instrument").value;
+  if (pick !== "auto") return MODELS[pick];
+  return have[inst] ? MODELS[inst] : MODELS["basic-pitch"];
+}
+
+function setThresholds(model) {
+  for (const k of ["onset", "frame"]) {
+    $(k).value = model.thresholds[k];
+    $(`${k}Val`).textContent = model.thresholds[k];
+  }
+}
+
+function render() {
+  if (!state.out) return;
+  const inst = $("instrument").value, model = state.model;
+  $("showTabLabel").hidden = inst !== "guitar";
+  const bpmIn = $("bpm").value.trim();
+  const notes = model.decode(state.out, { onset: +$("onset").value, frame: +$("frame").value, instrument: inst });
+  const res = notesToScore(notes, model.onsetRows(state.out), model.fps, {
+    instrument: inst, bpm: bpmIn ? +bpmIn : null, title: state.name, frameToTime: model.frameToTime,
+    cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
+  });
+  state.result = res;
+  $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}`;
+  const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
+  for (const st of score.tracks[0].staves) {
+    st.showStandardNotation = true;
+    st.showTablature = inst === "guitar" && $("showTab").checked;
+  }
+  api.renderScore(score, [0]);
+  $("results").hidden = false;
+}
+
+async function transcribe() {
+  if (!state.file) return;
+  // A file or model chosen while another run is going is picked up when it ends.
+  if (state.busy) { state.again = true; return; }
+  state.busy = true;
+  const model = chosenModel(), file = state.file, key = runKey(), instrument = $("instrument").value;
+  try {
+    status("Reading audio…");
+    const original = await decodeFile(file);
+    const t0 = performance.now();
+    const source = isolating() ? await isolate(file, original, instrument) : original;
+    $("stemRow").hidden = !isolating();
+    const audio = await resample(source, model.sampleRate);
+    status(`Finding notes in ${audio.duration.toFixed(1)} s of audio…`, 0);
+    const out = await model.run(audio,
+      (p) => status(`Finding notes… ${Math.round(p * 100)}%`, p),
+      (msg) => status(msg));
+    // Beats depend only on the file, so they are found once for each file,
+    // and from the whole mix, where drums and bass make them clearer.
+    let beatInfo = state.doneFile === file ? state.beatInfo : null;
+    if (!beatInfo && have.beats) {
+      status("Finding beats…", 0);
+      beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+    }
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    if (state.model !== model) setThresholds(model);
+    Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key });
+    render();
+    status(`Done in ${secs} s with ${model.label}${key.endsWith("|") ? "" : `, after isolating the ${instrument}`} (${out.backend}).`, 1);
+  } catch (e) {
+    console.error(e);
+    status(`Failed: ${e.message || e}`);
+  } finally {
+    state.busy = false;
+    if (state.again) {
+      state.again = false;
+      if (state.file !== state.doneFile || runKey() !== state.doneKey) transcribe();
+    }
+  }
+}
+
+function handleFile(file) {
+  if (!file) return;
+  state.file = file;
+  state.name = file.name.replace(/\.[^.]+$/, "");
+  transcribe();
+}
+
+/** After a change of instrument, model or isolation: rerun only if the run would differ. */
+function modelMaybeChanged() {
+  if (state.file && runKey() !== state.doneKey) transcribe();
+  else if (!state.busy) render();
+}
+
+function download(name, data, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function midiBytes() {
+  const midi = new Midi();
+  midi.header.setTempo(state.result.bpm);
+  const track = midi.addTrack();
+  track.instrument.number = $("instrument").value === "guitar" ? 25 : 0;
+  for (const n of state.result.notes) track.addNote({ midi: n.pitch, time: n.start, duration: n.end - n.start, velocity: Math.min(1, n.velocity) });
+  return midi.toArray();
+}
+
+async function listModels() {
+  const sel = $("model");
+  for (const m of Object.values(MODELS)) {
+    have[m.id] = await m.available();
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = have[m.id] ? m.label : `${m.label}: not downloaded`;
+    opt.disabled = !have[m.id];
+    sel.append(opt);
+  }
+  have.beats = await BEATS.available();
+  have.separator = await SEPARATOR.available();
+  $("isolate").disabled = !have.separator;
+  const missing = ["guitar", "piano"].filter((id) => !have[id]);
+  const hints = [missing.length
+    ? `The ${missing.join(" and ")} model${missing.length > 1 ? "s are" : " is"} not downloaded, so Basic Pitch is used instead.`
+    : "Auto uses the guitar or piano model to match the instrument."];
+  if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
+  if (!have.separator) hints.push("The separation model is not downloaded, so full songs cannot be split.");
+  if (missing.length || !have.beats || !have.separator) hints.push('Run "npm run models" in transcribe/ to get what is missing.');
+  $("modelHint").textContent = hints.join(" ");
+}
+
+function init() {
+  api = new alphaTab.AlphaTabApi($("score"), {
+    core: { fontDirectory: "./alphatab/font/", file: null },
+    display: { scale: 0.9 },
+    player: { enablePlayer: true, soundFont: "./alphatab/soundfont/sonivox.sf3", scrollElement: $("scoreWrap") },
+  });
+  api.playerStateChanged.on((e) => { $("play").textContent = e.state === 1 ? "Pause" : "Play"; });
+  window.alphaTabApi = api; // these two are handy for debugging and tests
+  window.transcribeState = state;
+
+  const ready = listModels();
+  $("file").addEventListener("change", async (e) => { await ready; handleFile(e.target.files[0]); });
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", async (e) => { e.preventDefault(); drop.classList.remove("over"); await ready; handleFile(e.dataTransfer.files[0]); });
+  for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
+  for (const id of ["bpm", "onset", "frame", "showTab", "cleanup"]) $(id).addEventListener("change", render);
+  for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
+  $("play").addEventListener("click", () => api.playPause());
+  $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.result.xml, "application/vnd.recordare.musicxml+xml"));
+  $("copyXml").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(state.result.xml); $("copyXml").textContent = "Copied"; }
+    catch { $("copyXml").textContent = "Copy failed"; }
+    setTimeout(() => { $("copyXml").textContent = "Copy MusicXML"; }, 1500);
+  });
+  $("dlMidi").addEventListener("click", () => download(`${state.name}.mid`, midiBytes(), "audio/midi"));
+}
+
+init();
