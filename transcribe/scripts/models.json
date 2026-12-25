@@ -1,0 +1,36 @@
+{
+  "source": "https://huggingface.co/baroned/musicnote-ondevice-models",
+  "revision": "fb6a270d0492862389958c898d7def780ad6ccff",
+  "models": {
+    "guitar": {
+      "about": "Guitar transcription CRNN (GAPS checkpoint), Riley et al. 2024, arXiv:2402.15258. Weights MIT.",
+      "files": [
+        {
+          "name": "guitar_crnn.onnx",
+          "bytes": 980468,
+          "sha256": "8c3d54228e834e7ee72ea04c43babb106cc0bd9f1ca7315a1e6c46b67d43ae14"
+        },
+        {
+          "name": "guitar_crnn.onnx.data",
+          "bytes": 98705408,
+          "sha256": "a9eb1e2b466230102b1ada67ea7b13da5644d4aec213475899ecc9deac8ce484"
+        }
+      ]
+    },
+    "piano": {
+      "about": "High-resolution piano transcription, Kong et al. 2021 (note model only). Weights CC BY 4.0, Zenodo 4034264.",
+      "files": [
+        {
+          "name": "piano_kong.onnx",
+          "bytes": 980322,
+          "sha256": "ad4b7b49ac0e34e1b429d44fde4b95907eb817830c52a6829b7db67594dd0140"
+        },
+        {
+          "name": "piano_kong.onnx.data",
+          "bytes": 98705408,
+          "sha256": "c24719fae0be35ec135182d1cd39662815ae754a1a6f43ffe6116fef65314812"
+        }
+      ]
+    }
+  }
+}
