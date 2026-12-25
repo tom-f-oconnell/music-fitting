@@ -14,3 +14,16 @@ button { font: inherit; padding: .35rem .8rem; }
 #scoreWrap { max-height: 75vh; overflow: auto; border-top: 1px solid #ddd; }
 footer { margin-top: 2rem; font-size: .85rem; }
 #linkRow input { font: inherit; padding: .3rem .5rem; flex: 1 1 18rem; max-width: 30rem; }
+[hidden] { display: none !important; }
+#linkRow input { min-width: 0; }
+
+/* Printing shows only the pages laid out by src/print.js, one per sheet. */
+#printPages { display: none; }
+@media print {
+  @page { margin: 0; }
+  body { margin: 0; padding: 0; max-width: none; }
+  body > *:not(#printPages) { display: none !important; }
+  #printPages { display: block; }
+  #printPages canvas { display: block; width: 100%; max-height: 100vh; object-fit: contain; break-after: page; break-inside: avoid; }
+  #printPages canvas:last-child { break-after: auto; }
+}

@@ -3,6 +3,7 @@
 // http://localhost:8123 (or --port N), rebuilds on change, and answers
 // /api/link, which downloads the audio of a YouTube link (scripts/link-helper.mjs).
 import * as esbuild from "esbuild";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,6 +33,10 @@ cpSync(`${at}/soundfont/LICENSE`, `${out}/alphatab/soundfont/LICENSE`);
 // ONNX Runtime, also as its own module, with its WebAssembly build beside it.
 const ort = "node_modules/onnxruntime-web/dist";
 for (const f of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) cpSync(`${ort}/${f}`, `${out}/ort/${f}`);
+
+// What makes a hosted copy installable on a phone: the manifest and icons.
+cpSync("web/manifest.webmanifest", `${out}/manifest.webmanifest`);
+cpSync("web/icons", `${out}/icons`, { recursive: true });
 
 // The guitar and piano models, if `npm run models` has fetched them.
 if (existsSync("models")) {
@@ -65,4 +70,25 @@ if (serve) {
   server.listen(port, "127.0.0.1", () => console.log(`Serving on http://localhost:${port}  (Ctrl+C to stop)`));
 } else {
   await esbuild.build(opts);
+  writeServiceWorker();
+}
+
+// The service worker, with the list of files to keep for offline use (all
+// of the page except the big models) and a version that changes with them.
+function writeServiceWorker() {
+  const files = [];
+  const walk = (dir, rel) => {
+    for (const f of readdirSync(dir)) {
+      const path = join(dir, f), name = rel ? `${rel}/${f}` : f;
+      if (statSync(path).isDirectory()) { if (name !== "models") walk(path, name); }
+      else if (!/\.(map|txt)$|^LICENSE$|^sw\.js$/.test(f)) files.push(name);
+    }
+  };
+  walk(out, "");
+  const hash = createHash("sha256");
+  for (const f of files.sort()) hash.update(f).update(readFileSync(join(out, f)));
+  const sw = readFileSync("web/sw.js", "utf8")
+    .replace("__VERSION__", hash.digest("hex").slice(0, 12))
+    .replace('"__FILES__"', JSON.stringify(["./", ...files.filter((f) => f !== "index.html").map((f) => `./${f}`)]));
+  writeFileSync(`${out}/sw.js`, sw);
 }

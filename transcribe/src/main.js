@@ -5,6 +5,8 @@ import { Midi } from "@tonejs/midi";
 import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
 import { MODELS, BEATS, SEPARATOR } from "./models.js";
+import { modelMB } from "./modelstore.js";
+import { renderPages, pagesToPdf, printPages } from "./print.js";
 import { wavBytes, KEEP } from "./separate.js";
 
 const $ = (id) => document.getElementById(id);
@@ -99,10 +101,7 @@ function render() {
   state.result = res;
   $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}`;
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
-  for (const st of score.tracks[0].staves) {
-    st.showStandardNotation = true;
-    st.showTablature = inst === "guitar" && $("showTab").checked;
-  }
+  showStaves(score);
   api.renderScore(score, [0]);
   $("results").hidden = false;
 }
@@ -129,7 +128,14 @@ async function transcribe() {
     let beatInfo = state.doneFile === file ? state.beatInfo : null;
     if (!beatInfo && have.beats) {
       status("Finding beats…", 0);
-      beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+      try {
+        beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+      } catch (e) {
+        // A beat tracker that still has to be downloaded, and cannot be right
+        // now, is not worth losing the notes over: estimate the tempo instead.
+        if (have.beats !== "remote") throw e;
+        console.warn("Beat tracker unavailable:", e);
+      }
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
@@ -146,6 +152,26 @@ async function transcribe() {
       if (state.file !== state.doneFile || runKey() !== state.doneKey) transcribe();
     }
   }
+}
+
+/**
+ * On a hosted copy of the page (not the local server or the desktop app,
+ * which need neither), a service worker makes it installable and usable
+ * offline, and adds the headers that let the models use several CPU cores.
+ * Those headers only take effect on a page the worker served, so the first
+ * visit reloads once.
+ */
+async function registerServiceWorker() {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !new URLSearchParams(location.search).has("sw");
+  if (!("serviceWorker" in navigator) || local || !window.isSecureContext) return;
+  try {
+    await navigator.serviceWorker.register("./sw.js");
+    await navigator.serviceWorker.ready;
+    if (!window.crossOriginIsolated && !sessionStorage.getItem("sw-reloaded")) {
+      sessionStorage.setItem("sw-reloaded", "1");
+      location.reload();
+    }
+  } catch (e) { console.warn("Service worker not registered:", e); }
 }
 
 // In the desktop app (desktop/main.mjs) downloads are menu items, not npm commands.
@@ -197,6 +223,29 @@ function modelMaybeChanged() {
   else if (!state.busy) render();
 }
 
+/** Which staves the score shows: standard notation, and tab for guitar if ticked. */
+function showStaves(score) {
+  for (const st of score.tracks[0].staves) {
+    st.showStandardNotation = true;
+    st.showTablature = $("instrument").value === "guitar" && $("showTab").checked;
+  }
+}
+
+/** Lay the current score out as paper pages and hand them to `use`. */
+async function withPages(buttonId, use) {
+  if (!state.result) return;
+  const button = $(buttonId), label = button.textContent;
+  button.disabled = true; button.textContent = "Preparing…";
+  try {
+    await use(await renderPages(alphaTab, state.result.xml, { prepare: showStaves, fontDirectory: api.settings.core.fontDirectory }));
+  } catch (e) {
+    console.error(e);
+    status(`Failed: ${e.message || e}`);
+  } finally {
+    button.disabled = false; button.textContent = label;
+  }
+}
+
 function download(name, data, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data], { type }));
@@ -220,7 +269,8 @@ async function listModels() {
     have[m.id] = await m.available();
     const opt = document.createElement("option");
     opt.value = m.id;
-    opt.textContent = have[m.id] ? m.label : `${m.label}: not downloaded`;
+    opt.textContent = !have[m.id] ? `${m.label}: not downloaded`
+      : have[m.id] === "remote" ? `${m.label}: ${modelMB(m.id)} MB download on first use` : m.label;
     opt.disabled = !have[m.id];
     sel.append(opt);
   }
@@ -234,6 +284,12 @@ async function listModels() {
   if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
   if (!have.separator) hints.push("The separation model is not downloaded, so full songs cannot be split.");
   if (missing.length || !have.beats || !have.separator) hints.push(DESKTOP ? 'Choose "Download models" in the Transcribe menu to get what is missing.' : 'Run "npm run models" in transcribe/ to get what is missing.');
+  // A hosted copy of the page fetches each model itself, the first time it is used.
+  const toFetch = ["guitar", "piano", "beats", "separator"].filter((id) => have[id] === "remote");
+  if (toFetch.length) {
+    const names = { guitar: "guitar", piano: "piano", beats: "beat tracker", separator: "instrument isolation" };
+    hints.push(`Models are downloaded the first time they are used and kept on this device: ${toFetch.map((id) => `${names[id]} ${modelMB(id)} MB`).join(", ")}. Use Wi-Fi.`);
+  }
   $("modelHint").textContent = hints.join(" ");
 }
 
@@ -247,6 +303,7 @@ function init() {
   window.alphaTabApi = api; // these two are handy for debugging and tests
   window.transcribeState = state;
 
+  registerServiceWorker();
   const ready = listModels();
   findLinkHelper();
   $("linkRow").addEventListener("submit", async (e) => { e.preventDefault(); await ready; handleLink($("link").value.trim()); });
@@ -260,6 +317,8 @@ function init() {
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());
   $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.result.xml, "application/vnd.recordare.musicxml+xml"));
+  $("dlPdf").addEventListener("click", () => withPages("dlPdf", async (pages) => download(`${state.name}.pdf`, await pagesToPdf(pages, state.name), "application/pdf")));
+  $("print").addEventListener("click", () => withPages("print", (pages) => printPages(pages, $("printPages"))));
   $("copyXml").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(state.result.xml); $("copyXml").textContent = "Copied"; }
     catch { $("copyXml").textContent = "Copy failed"; }

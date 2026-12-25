@@ -5,12 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Transcribe guitar or piano</title>
 <meta name="claude:search" content="A page that turns a recording or video of solo guitar or piano into guitar tab or sheet music, entirely in the browser. You drop in a file, it finds the notes, beats and key, and shows playable notation you can listen to and export as MusicXML or MIDI. Similar to audio-to-tab and audio-to-MIDI transcription tools.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#18202e">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Transcribe">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1>Transcribe guitar or piano</h1>
-  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. Everything runs in this browser tab; nothing is uploaded.</p>
+  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. Everything runs on this device; nothing is uploaded.</p>
 </header>
 
 <section class="controls">
@@ -54,6 +60,8 @@
   <div class="row">
     <button id="play">Play</button>
     <button id="dlXml">Download MusicXML</button>
+    <button id="dlPdf">Download PDF</button>
+    <button id="print">Print</button>
     <button id="dlMidi">Download MIDI</button>
     <button id="copyXml">Copy MusicXML</button>
     <span id="info"></span>
@@ -70,5 +78,6 @@
   Notation: <a href="https://alphatab.net">alphaTab</a> (MPL-2.0). Rhythm, fingering and key are simple heuristics; see README.
 </footer>
 <script type="module" src="app.js"></script>
+<div id="printPages" aria-hidden="true"></div>
 </body>
 </html>

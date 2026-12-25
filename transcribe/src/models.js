@@ -6,6 +6,7 @@ import { BasicPitch, outputToNotesPoly, addPitchBendsToNoteEvents, noteFramesToT
 import * as crnn from "./crnn.js";
 import * as beatthis from "./beatthis.js";
 import * as separate from "./separate.js";
+import { modelState, modelUrls } from "./modelstore.js";
 
 // Basic Pitch's own frame-to-time mapping (it trims an overlap per 2 s window).
 const BP_SR = 22050, BP_HOP = 256, BP_FPS = Math.floor(BP_SR / BP_HOP);
@@ -22,7 +23,7 @@ const basicPitch = {
   frameToTime: bpFrameToTime,
   thresholds: { onset: 0.5, frame: 0.3 },
   cleanup: true, // it splits ringing notes and reports overtones
-  async available() { return true; },
+  async available() { return "local"; },
   async run(audio, onProgress) {
     if (!bpModel) {
       await tf.ready();
@@ -67,8 +68,6 @@ async function loadOrt() {
 }
 
 function crnnModel({ id, label, file }) {
-  // Absolute, because ONNX Runtime fetches it from a worker in another folder.
-  const url = new URL(`./models/${file}`, document.baseURI).href;
   return {
     id, label,
     sampleRate: crnn.SAMPLE_RATE,
@@ -76,16 +75,15 @@ function crnnModel({ id, label, file }) {
     frameToTime: (f) => f / crnn.FPS,
     thresholds: { onset: 0.3, frame: 0.1 },
     cleanup: false,
-    async available() {
-      try { return (await fetch(url, { method: "HEAD" })).ok; } catch { return false; }
-    },
+    available: () => modelState(id),
     async run(audio, onProgress, onStatus = () => {}) {
       const o = await loadOrt();
       if (!sessions.has(id)) {
-        onStatus("Loading the model (about 100 MB the first time)…");
-        sessions.set(id, await o.InferenceSession.create(url, {
+        const urls = await modelUrls(id, onStatus);
+        onStatus("Loading the model…");
+        sessions.set(id, await o.InferenceSession.create(urls[file], {
           executionProviders: ["wasm"],
-          externalData: [{ path: `${file}.data`, data: `${url}.data` }],
+          externalData: [{ path: `${file}.data`, data: urls[`${file}.data`] }],
         }));
       }
       const session = sessions.get(id);
@@ -111,21 +109,18 @@ export const MODELS = {
   piano: crnnModel({ id: "piano", label: "Piano model (Kong et al.)", file: "piano_kong.onnx" }),
 };
 
-const beatsUrl = new URL("./models/beat_this.onnx", document.baseURI).href;
-
 /** The beat tracker. It runs beside whichever note model is in use. */
 export const BEATS = {
   label: "Beat This!",
   sampleRate: beatthis.SAMPLE_RATE,
-  async available() {
-    try { return (await fetch(beatsUrl, { method: "HEAD" })).ok; } catch { return false; }
-  },
+  available: () => modelState("beats"),
   /** audio: an AudioBuffer at 22.05 kHz. Returns {beats, downbeats} in seconds. */
   async run(audio, onProgress, onStatus = () => {}) {
     const o = await loadOrt();
     if (!sessions.has("beats")) {
-      onStatus("Loading the beat tracker (about 80 MB the first time)…");
-      sessions.set("beats", await o.InferenceSession.create(beatsUrl, { executionProviders: ["wasm"] }));
+      const urls = await modelUrls("beats", onStatus);
+      onStatus("Loading the beat tracker…");
+      sessions.set("beats", await o.InferenceSession.create(urls["beat_this.onnx"], { executionProviders: ["wasm"] }));
     }
     const session = sessions.get("beats");
     const spect = beatthis.logMel(audio.getChannelData(0));
@@ -137,21 +132,18 @@ export const BEATS = {
   },
 };
 
-const separatorUrl = new URL("./models/htdemucs_6s.onnx", document.baseURI).href;
-
 /** HT Demucs, 6 stems: pulls the guitar or the piano out of a full mix. */
 export const SEPARATOR = {
   label: "HT Demucs 6-stem",
   sampleRate: separate.SAMPLE_RATE,
-  async available() {
-    try { return (await fetch(separatorUrl, { method: "HEAD" })).ok; } catch { return false; }
-  },
+  available: () => modelState("separator"),
   /** audio: a stereo AudioBuffer at 44.1 kHz. stems: a name or names to sum. Returns [left, right]. */
   async run(audio, stem, onProgress, onStatus = () => {}) {
     const o = await loadOrt();
     if (!sessions.has("separator")) {
-      onStatus("Loading the separation model (about 285 MB the first time)…");
-      sessions.set("separator", await o.InferenceSession.create(separatorUrl, { executionProviders: ["wasm"] }));
+      const urls = await modelUrls("separator", onStatus);
+      onStatus("Loading the separation model…");
+      sessions.set("separator", await o.InferenceSession.create(urls["htdemucs_6s.onnx"], { executionProviders: ["wasm"] }));
     }
     const session = sessions.get("separator");
     return separate.separateStem(audio.getChannelData(0), audio.getChannelData(1), stem, async (input) => {

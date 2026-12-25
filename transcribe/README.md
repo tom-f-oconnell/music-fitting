@@ -110,6 +110,35 @@ headers `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp` so the models can use several
 CPU threads; without them it still works at about half the speed.
 
+## On a phone (installable web app)
+
+The page is also published at
+<https://tom-f-oconnell.github.io/music-fitting/>, which works on Android,
+iPhone and iPad, and on computers, with nothing to install.
+
+- **Add it to the home screen** to get an icon and a full-screen app. On
+  Android, in Chrome: the menu, then "Add to Home screen" or "Install app".
+  On iPhone or iPad, in Safari: Share, then "Add to Home Screen".
+- **Models are downloaded the first time they are used** and kept on the
+  device: guitar or piano 100 MB each, the beat tracker 83 MB, instrument
+  isolation 285 MB. Use Wi-Fi. After that it works offline.
+- **There is no YouTube link box**, because yt-dlp cannot run on a phone.
+  Download or record the audio first and choose the file.
+- **Expect it to be slower than a laptop**, and instrument isolation may run
+  out of memory on phones with little RAM. Clearing the browser's site data
+  removes the stored models.
+
+`.github/workflows/transcribe-pages.yml` publishes it on every push to
+`main` that touches `transcribe/`. It needs one setting, once: in the
+repository's Settings, Pages, set "Source" to "GitHub Actions".
+
+How it works: `web/sw.js` is a service worker that keeps the page's files
+for offline use and adds the cross-origin isolation headers that GitHub
+Pages cannot send, so the models can use several CPU cores.
+`src/modelstore.js` fetches each model from Hugging Face, checks its size
+and SHA-256, and stores it with the Cache API. Neither is used by
+`npm run serve` or the desktop app.
+
 ## Desktop app
 
 The same page also runs as a desktop app (Electron), so people can use it
@@ -127,6 +156,21 @@ On first launch the app offers to download the models (about 570 MB, once).
 its Transcribe menu. Models and yt-dlp are kept in the app's data folder
 (`%APPDATA%\Transcribe`, `~/Library/Application Support/Transcribe`,
 `~/.config/Transcribe`), not inside the app.
+
+**Updates.** On startup the app checks this repository's releases. If a
+newer one has an installer for your system it asks "Update now?", with
+"Later" and "Skip this version" as the other answers. "Check for updates…"
+in the Transcribe menu does the same on request. Accepting downloads the
+installer, checks it against the release's size and SHA-256, and then:
+
+- **Windows:** runs the installer, which replaces the app and starts it again.
+- **Linux:** replaces the AppImage file and starts it again.
+- **macOS:** opens the new disk image; quit the app and drag the new one into
+  Applications. Replacing a Mac app in place needs a signed app.
+
+Version 0.1.0 has no update check, so it has to be replaced by hand once.
+The web app needs none of this: it loads the newest version whenever it is
+opened with a connection.
 
 Until the installers are signed, the systems warn on first launch:
 
@@ -328,6 +372,11 @@ COOP and COEP headers; a plain static server gives one thread.
   `NODE_USE_ENV_PROXY=1` set alongside `HTTPS_PROXY`.
 - **The page says a model is not downloaded.** Run `npm run models`, then
   stop and restart `npm run serve`, which copies the models into `dist/`.
+- **Printing or the PDF.** "Download PDF" and "Print" lay the score out on
+  Letter paper where that is the norm and A4 elsewhere, going by the
+  browser's language. The pages are images at about 240 dots per inch, so
+  the text in the PDF cannot be selected. To print at another size, use
+  "Download MusicXML" and open it in a notation program.
 - **It is slow.** Everything runs on the CPU through WebAssembly. Expect about
   0.7 s per second of audio, and about 1.5 s per second with instrument
   isolation, on 4 cores. The first run of each model also loads it, which
