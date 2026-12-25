@@ -1,0 +1,39 @@
+# Packaging for the desktop app: `npm run dist` writes installers to release/.
+# See README.md, "Desktop app".
+appId: io.github.tom-f-oconnell.transcribe
+productName: Transcribe
+directories:
+  output: release
+  buildResources: desktop/icons
+files:
+  - package.json
+  - desktop/main.mjs
+  - scripts/server.mjs
+  - scripts/link-helper.mjs
+  - scripts/download-ytdlp.mjs
+  - scripts/download-models.mjs
+  - scripts/models.json
+  - dist/**
+  # The models are downloaded by the app on first launch, not shipped in it.
+  - "!dist/models/**"
+  - "!dist/**/*.map"
+artifactName: Transcribe-${version}-${os}-${arch}.${ext}
+icon: desktop/icons/icon.png
+win:
+  target: nsis
+nsis:
+  # One click, for the current user, no administrator rights; adds a
+  # desktop icon and a Start menu entry.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+mac:
+  category: public.app-category.music
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+linux:
+  target: AppImage
+  category: AudioVideo
+# Releases are uploaded by the GitHub workflow, and the app does not update itself.
+publish: null

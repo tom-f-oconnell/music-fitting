@@ -23,20 +23,26 @@ const MAX_SECONDS = 20 * 60;
 const TYPES = { ".webm": "audio/webm", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav" };
 
 // Ways to start yt-dlp, tried in order: [command, leading arguments].
-const CANDIDATES = process.env.YT_DLP
+const candidates = () => process.env.YT_DLP
   ? [[process.env.YT_DLP, []]]
   : [[localPath(), []], ["yt-dlp", []], ["python3", ["-m", "yt_dlp"]], ["python", ["-m", "yt_dlp"]], ["py", ["-m", "yt_dlp"]]];
 
+// yt-dlp is given this program as its JavaScript runtime. Inside the desktop
+// app that program is Electron, which behaves as Node.js with this set.
+const childEnv = process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env;
+
 const run = (cmd, args, opts = {}) => new Promise((resolve) => {
-  execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, ...opts },
+  execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: childEnv, ...opts },
     (error, stdout, stderr) => resolve({ error, stdout: String(stdout), stderr: String(stderr) }));
 });
 
 let tool; // undefined = not looked for yet, null = not found
+/** Look for yt-dlp again on the next request, after installing it. */
+export function forgetTool() { tool = undefined; }
 async function findTool() {
   if (tool !== undefined) return tool;
   tool = null;
-  for (const [cmd, pre] of CANDIDATES) {
+  for (const [cmd, pre] of candidates()) {
     const r = await run(cmd, [...pre, "--version"], { timeout: 20000 });
     if (r.error || !r.stdout.trim()) continue;
     // YouTube needs yt-dlp to run some JavaScript. Recent versions can use

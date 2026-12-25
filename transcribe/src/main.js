@@ -148,6 +148,9 @@ async function transcribe() {
   }
 }
 
+// In the desktop app (desktop/main.mjs) downloads are menu items, not npm commands.
+const DESKTOP = /\bElectron\//.test(navigator.userAgent);
+
 /** Ask the local server whether it can download links, and show the link box if so. */
 async function findLinkHelper() {
   try {
@@ -157,7 +160,7 @@ async function findLinkHelper() {
     $("linkRow").hidden = false;
     if (!info.available) {
       $("link").disabled = $("linkGo").disabled = true;
-      $("link").placeholder = 'Run "npm run ytdlp", then restart the server';
+      $("link").placeholder = DESKTOP ? 'Choose "Install or update YouTube support" in the Transcribe menu' : 'Run "npm run ytdlp", then restart the server';
     }
   } catch { /* no helper */ }
 }
@@ -230,7 +233,7 @@ async function listModels() {
     : "Auto uses the guitar or piano model to match the instrument."];
   if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
   if (!have.separator) hints.push("The separation model is not downloaded, so full songs cannot be split.");
-  if (missing.length || !have.beats || !have.separator) hints.push('Run "npm run models" in transcribe/ to get what is missing.');
+  if (missing.length || !have.beats || !have.separator) hints.push(DESKTOP ? 'Choose "Download models" in the Transcribe menu to get what is missing.' : 'Run "npm run models" in transcribe/ to get what is missing.');
   $("modelHint").textContent = hints.join(" ");
 }
 

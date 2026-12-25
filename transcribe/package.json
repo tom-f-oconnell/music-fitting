@@ -1,24 +1,31 @@
 {
   "name": "musicfit-transcribe",
+  "productName": "Transcribe",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "In-browser guitar and piano transcription to tab and sheet music (proof of concept)",
+  "main": "desktop/main.mjs",
+  "description": "Guitar and piano transcription to tab and sheet music (proof of concept)",
+  "author": "Tom O'Connell",
+  "homepage": "https://github.com/tom-f-oconnell/music-fitting",
   "scripts": {
     "models": "node scripts/download-models.mjs",
     "ytdlp": "node scripts/download-ytdlp.mjs",
     "build": "node build.mjs",
     "serve": "node build.mjs --serve",
+    "app": "node build.mjs && electron .",
+    "dist": "node build.mjs && electron-builder --publish never",
     "test": "node --test test/*.test.mjs",
     "eval": "node scripts/eval.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
     "@coderline/alphatab": "^1.9.0",
     "@spotify/basic-pitch": "^1.0.1",
     "@tensorflow/tfjs": "^3.21.0",
     "@tonejs/midi": "^2.0.28",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.12",
     "onnxruntime-web": "^1.31.1"
-  },
-  "devDependencies": {
-    "esbuild": "^0.25.12"
   }
 }
