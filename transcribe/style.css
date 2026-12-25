@@ -14,3 +14,5 @@ button { font: inherit; padding: .35rem .8rem; }
 #scoreWrap { max-height: 75vh; overflow: auto; border-top: 1px solid #ddd; }
 footer { margin-top: 2rem; font-size: .85rem; }
 #linkRow input { font: inherit; padding: .3rem .5rem; flex: 1 1 18rem; max-width: 30rem; }
+[hidden] { display: none !important; }
+#linkRow input { min-width: 0; }

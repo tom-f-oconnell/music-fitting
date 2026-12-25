@@ -5,6 +5,7 @@ import { Midi } from "@tonejs/midi";
 import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
 import { MODELS, BEATS, SEPARATOR } from "./models.js";
+import { modelMB } from "./modelstore.js";
 import { wavBytes, KEEP } from "./separate.js";
 
 const $ = (id) => document.getElementById(id);
@@ -129,7 +130,14 @@ async function transcribe() {
     let beatInfo = state.doneFile === file ? state.beatInfo : null;
     if (!beatInfo && have.beats) {
       status("Finding beats…", 0);
-      beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+      try {
+        beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+      } catch (e) {
+        // A beat tracker that still has to be downloaded, and cannot be right
+        // now, is not worth losing the notes over: estimate the tempo instead.
+        if (have.beats !== "remote") throw e;
+        console.warn("Beat tracker unavailable:", e);
+      }
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
@@ -146,6 +154,26 @@ async function transcribe() {
       if (state.file !== state.doneFile || runKey() !== state.doneKey) transcribe();
     }
   }
+}
+
+/**
+ * On a hosted copy of the page (not the local server or the desktop app,
+ * which need neither), a service worker makes it installable and usable
+ * offline, and adds the headers that let the models use several CPU cores.
+ * Those headers only take effect on a page the worker served, so the first
+ * visit reloads once.
+ */
+async function registerServiceWorker() {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !new URLSearchParams(location.search).has("sw");
+  if (!("serviceWorker" in navigator) || local || !window.isSecureContext) return;
+  try {
+    await navigator.serviceWorker.register("./sw.js");
+    await navigator.serviceWorker.ready;
+    if (!window.crossOriginIsolated && !sessionStorage.getItem("sw-reloaded")) {
+      sessionStorage.setItem("sw-reloaded", "1");
+      location.reload();
+    }
+  } catch (e) { console.warn("Service worker not registered:", e); }
 }
 
 // In the desktop app (desktop/main.mjs) downloads are menu items, not npm commands.
@@ -220,7 +248,8 @@ async function listModels() {
     have[m.id] = await m.available();
     const opt = document.createElement("option");
     opt.value = m.id;
-    opt.textContent = have[m.id] ? m.label : `${m.label}: not downloaded`;
+    opt.textContent = !have[m.id] ? `${m.label}: not downloaded`
+      : have[m.id] === "remote" ? `${m.label}: ${modelMB(m.id)} MB download on first use` : m.label;
     opt.disabled = !have[m.id];
     sel.append(opt);
   }
@@ -234,6 +263,12 @@ async function listModels() {
   if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
   if (!have.separator) hints.push("The separation model is not downloaded, so full songs cannot be split.");
   if (missing.length || !have.beats || !have.separator) hints.push(DESKTOP ? 'Choose "Download models" in the Transcribe menu to get what is missing.' : 'Run "npm run models" in transcribe/ to get what is missing.');
+  // A hosted copy of the page fetches each model itself, the first time it is used.
+  const toFetch = ["guitar", "piano", "beats", "separator"].filter((id) => have[id] === "remote");
+  if (toFetch.length) {
+    const names = { guitar: "guitar", piano: "piano", beats: "beat tracker", separator: "instrument isolation" };
+    hints.push(`Models are downloaded the first time they are used and kept on this device: ${toFetch.map((id) => `${names[id]} ${modelMB(id)} MB`).join(", ")}. Use Wi-Fi.`);
+  }
   $("modelHint").textContent = hints.join(" ");
 }
 
@@ -247,6 +282,7 @@ function init() {
   window.alphaTabApi = api; // these two are handy for debugging and tests
   window.transcribeState = state;
 
+  registerServiceWorker();
   const ready = listModels();
   findLinkHelper();
   $("linkRow").addEventListener("submit", async (e) => { e.preventDefault(); await ready; handleLink($("link").value.trim()); });

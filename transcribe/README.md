@@ -110,6 +110,35 @@ headers `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp` so the models can use several
 CPU threads; without them it still works at about half the speed.
 
+## On a phone (installable web app)
+
+The page is also published at
+<https://tom-f-oconnell.github.io/music-fitting/>, which works on Android,
+iPhone and iPad, and on computers, with nothing to install.
+
+- **Add it to the home screen** to get an icon and a full-screen app. On
+  Android, in Chrome: the menu, then "Add to Home screen" or "Install app".
+  On iPhone or iPad, in Safari: Share, then "Add to Home Screen".
+- **Models are downloaded the first time they are used** and kept on the
+  device: guitar or piano 100 MB each, the beat tracker 83 MB, instrument
+  isolation 285 MB. Use Wi-Fi. After that it works offline.
+- **There is no YouTube link box**, because yt-dlp cannot run on a phone.
+  Download or record the audio first and choose the file.
+- **Expect it to be slower than a laptop**, and instrument isolation may run
+  out of memory on phones with little RAM. Clearing the browser's site data
+  removes the stored models.
+
+`.github/workflows/transcribe-pages.yml` publishes it on every push to
+`main` that touches `transcribe/`. It needs one setting, once: in the
+repository's Settings, Pages, set "Source" to "GitHub Actions".
+
+How it works: `web/sw.js` is a service worker that keeps the page's files
+for offline use and adds the cross-origin isolation headers that GitHub
+Pages cannot send, so the models can use several CPU cores.
+`src/modelstore.js` fetches each model from Hugging Face, checks its size
+and SHA-256, and stores it with the Cache API. Neither is used by
+`npm run serve` or the desktop app.
+
 ## Desktop app
 
 The same page also runs as a desktop app (Electron), so people can use it

@@ -1,0 +1,56 @@
+# Publishes the transcription page (transcribe/) to GitHub Pages, where phones
+# and computers can open it and add it to their home screen. The page
+# downloads its models itself on first use, so they are not uploaded here.
+#
+# One-time setup: in the repository's Settings, Pages, set "Source" to
+# "GitHub Actions". Until then the deploy job fails with a message saying so.
+name: Transcribe web app
+
+on:
+  push:
+    branches: [main]
+    paths: ["transcribe/**", ".github/workflows/transcribe-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: transcribe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: transcribe/package-lock.json
+      # The page needs none of Electron's own download.
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: transcribe/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
