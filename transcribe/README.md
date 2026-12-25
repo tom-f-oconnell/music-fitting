@@ -157,6 +157,21 @@ its Transcribe menu. Models and yt-dlp are kept in the app's data folder
 (`%APPDATA%\Transcribe`, `~/Library/Application Support/Transcribe`,
 `~/.config/Transcribe`), not inside the app.
 
+**Updates.** On startup the app checks this repository's releases. If a
+newer one has an installer for your system it asks "Update now?", with
+"Later" and "Skip this version" as the other answers. "Check for updates…"
+in the Transcribe menu does the same on request. Accepting downloads the
+installer, checks it against the release's size and SHA-256, and then:
+
+- **Windows:** runs the installer, which replaces the app and starts it again.
+- **Linux:** replaces the AppImage file and starts it again.
+- **macOS:** opens the new disk image; quit the app and drag the new one into
+  Applications. Replacing a Mac app in place needs a signed app.
+
+Version 0.1.0 has no update check, so it has to be replaced by hand once.
+The web app needs none of this: it loads the newest version whenever it is
+opened with a connection.
+
 Until the installers are signed, the systems warn on first launch:
 
 - **Windows:** "Windows protected your PC". Choose "More info", then "Run
@@ -357,6 +372,11 @@ COOP and COEP headers; a plain static server gives one thread.
   `NODE_USE_ENV_PROXY=1` set alongside `HTTPS_PROXY`.
 - **The page says a model is not downloaded.** Run `npm run models`, then
   stop and restart `npm run serve`, which copies the models into `dist/`.
+- **Printing or the PDF.** "Download PDF" and "Print" lay the score out on
+  Letter paper where that is the norm and A4 elsewhere, going by the
+  browser's language. The pages are images at about 240 dots per inch, so
+  the text in the PDF cannot be selected. To print at another size, use
+  "Download MusicXML" and open it in a notation program.
 - **It is slow.** Everything runs on the CPU through WebAssembly. Expect about
   0.7 s per second of audio, and about 1.5 s per second with instrument
   isolation, on 4 cores. The first run of each model also loads it, which

@@ -7,7 +7,7 @@ directories:
   buildResources: desktop/icons
 files:
   - package.json
-  - desktop/main.mjs
+  - desktop/*.mjs
   - scripts/server.mjs
   - scripts/link-helper.mjs
   - scripts/download-ytdlp.mjs

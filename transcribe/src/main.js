@@ -6,6 +6,7 @@ import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
 import { MODELS, BEATS, SEPARATOR } from "./models.js";
 import { modelMB } from "./modelstore.js";
+import { renderPages, pagesToPdf, printPages } from "./print.js";
 import { wavBytes, KEEP } from "./separate.js";
 
 const $ = (id) => document.getElementById(id);
@@ -100,10 +101,7 @@ function render() {
   state.result = res;
   $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}`;
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
-  for (const st of score.tracks[0].staves) {
-    st.showStandardNotation = true;
-    st.showTablature = inst === "guitar" && $("showTab").checked;
-  }
+  showStaves(score);
   api.renderScore(score, [0]);
   $("results").hidden = false;
 }
@@ -225,6 +223,29 @@ function modelMaybeChanged() {
   else if (!state.busy) render();
 }
 
+/** Which staves the score shows: standard notation, and tab for guitar if ticked. */
+function showStaves(score) {
+  for (const st of score.tracks[0].staves) {
+    st.showStandardNotation = true;
+    st.showTablature = $("instrument").value === "guitar" && $("showTab").checked;
+  }
+}
+
+/** Lay the current score out as paper pages and hand them to `use`. */
+async function withPages(buttonId, use) {
+  if (!state.result) return;
+  const button = $(buttonId), label = button.textContent;
+  button.disabled = true; button.textContent = "Preparing…";
+  try {
+    await use(await renderPages(alphaTab, state.result.xml, { prepare: showStaves, fontDirectory: api.settings.core.fontDirectory }));
+  } catch (e) {
+    console.error(e);
+    status(`Failed: ${e.message || e}`);
+  } finally {
+    button.disabled = false; button.textContent = label;
+  }
+}
+
 function download(name, data, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([data], { type }));
@@ -296,6 +317,8 @@ function init() {
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());
   $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.result.xml, "application/vnd.recordare.musicxml+xml"));
+  $("dlPdf").addEventListener("click", () => withPages("dlPdf", async (pages) => download(`${state.name}.pdf`, await pagesToPdf(pages, state.name), "application/pdf")));
+  $("print").addEventListener("click", () => withPages("print", (pages) => printPages(pages, $("printPages"))));
   $("copyXml").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(state.result.xml); $("copyXml").textContent = "Copied"; }
     catch { $("copyXml").textContent = "Copy failed"; }

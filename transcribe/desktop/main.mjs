@@ -3,7 +3,11 @@
 // this machine only, and keeps the downloaded models and yt-dlp in the
 // user's application-data folder.
 import { app, BrowserWindow, Menu, dialog, net, shell } from "electron";
-import { mkdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { accessSync, chmodSync, constants, createReadStream, createWriteStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +26,7 @@ const { createAppServer } = await import("../scripts/server.mjs");
 const { downloadModels, missingModels, modelBytes } = await import("../scripts/download-models.mjs");
 const { installYtDlp } = await import("../scripts/download-ytdlp.mjs");
 const { forgetTool } = await import("../scripts/link-helper.mjs");
+const { RELEASES_API, pickUpdate } = await import("./update.mjs");
 
 let win, url, busy = false;
 
@@ -64,6 +69,100 @@ async function getYtDlp() {
   } finally { busy = false; }
 }
 
+// ---- Updates -------------------------------------------------------------
+// On startup the app asks GitHub for the releases and, if a newer one has an
+// installer for this system, offers it. Accepting downloads the installer,
+// checks it, and hands over to it:
+//   Windows  runs the installer, which replaces the app and starts it again
+//   Linux    replaces the AppImage file and starts it again
+//   macOS    opens the disk image; the new app is dragged into Applications
+const settingsFile = join(data, "settings.json");
+const settings = (() => { try { return JSON.parse(readFileSync(settingsFile, "utf8")); } catch { return {}; } })();
+const saveSettings = () => { try { writeFileSync(settingsFile, JSON.stringify(settings, null, 2)); } catch { /* not worth failing over */ } };
+
+async function findUpdate() {
+  const res = await fetch(process.env.TRANSCRIBE_RELEASES_URL || RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}.`);
+  return pickUpdate(await res.json(), { version: app.getVersion(), platform: process.platform, arch: process.arch });
+}
+
+async function downloadUpdate(update) {
+  const path = join(app.getPath("temp"), update.name);
+  const res = await fetch(update.url);
+  if (!res.ok) throw new Error(`The download answered ${res.status}.`);
+  let got = 0;
+  const hash = createHash("sha256");
+  const count = new TransformStream({
+    transform(chunk, ctrl) {
+      got += chunk.length; hash.update(chunk);
+      if (!win.isDestroyed()) { win.setProgressBar(got / update.size); title(`downloading version ${update.version}, ${Math.round(got / 1e6)} of ${Math.round(update.size / 1e6)} MB`); }
+      ctrl.enqueue(chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(res.body.pipeThrough(count)), createWriteStream(path));
+  if (got !== update.size || (update.sha256 && hash.digest("hex") !== update.sha256)) {
+    rmSync(path, { force: true });
+    throw new Error("The download does not match the release's size or checksum.");
+  }
+  return path;
+}
+
+async function installUpdate(update) {
+  if (busy) return;
+  busy = true;
+  try {
+    const path = await downloadUpdate(update);
+    if (process.platform === "win32") {
+      spawn(path, [], { detached: true, stdio: "ignore" }).unref();
+      app.quit();
+    } else if (process.platform === "linux") {
+      // An AppImage is one file; APPIMAGE is where the running one lives.
+      const target = process.env.APPIMAGE;
+      if (!target) throw new Error("This copy was not started from an AppImage file, so it cannot replace itself.");
+      accessSync(dirname(target), constants.W_OK);
+      const next = `${target}.new`;
+      await pipeline(createReadStream(path), createWriteStream(next));
+      chmodSync(next, 0o755);
+      renameSync(next, target);
+      rmSync(path, { force: true });
+      spawn(target, [], { detached: true, stdio: "ignore", env: { ...process.env, APPIMAGE: undefined } }).unref();
+      app.quit();
+    } else {
+      await shell.openPath(path);
+      await dialog.showMessageBox(win, { message: `Version ${update.version} is downloaded.`, detail: "Its disk image is open. Quit Transcribe, then drag the new Transcribe into Applications and choose Replace." });
+    }
+  } catch (e) {
+    const { response } = await dialog.showMessageBox(win, { type: "error", buttons: ["Open the download page", "Close"], defaultId: 0, cancelId: 1, message: "The update could not be installed.", detail: String(e?.message || e) });
+    if (response === 0) shell.openExternal(update.page);
+  } finally {
+    busy = false;
+    if (!win.isDestroyed()) { win.setProgressBar(-1); title(""); }
+  }
+}
+
+/** Offer a newer release if there is one. Returns true if an update was started. `asked`: from the menu, so say so when there is none. */
+async function checkForUpdate(asked = false) {
+  let update;
+  try { update = await findUpdate(); } catch (e) {
+    if (asked) await dialog.showMessageBox(win, { type: "warning", message: "Could not check for updates.", detail: String(e?.message || e) });
+    return false;
+  }
+  if (!update) {
+    if (asked) await dialog.showMessageBox(win, { message: `Transcribe ${app.getVersion()} is the latest version.` });
+    return false;
+  }
+  if (!asked && settings.skipVersion === update.version) return false;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "question", buttons: ["Update now", "Later", "Skip this version"], defaultId: 0, cancelId: 1,
+    message: `Transcribe ${update.version} is available. Update now?`,
+    detail: `You have version ${app.getVersion()}. The download is about ${Math.round(update.size / 1e6)} MB. Your models and settings are kept.`,
+  });
+  if (response === 2) { settings.skipVersion = update.version; saveSettings(); }
+  if (response !== 0) return false;
+  await installUpdate(update);
+  return true;
+}
+
 function menu() {
   const mac = process.platform === "darwin";
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -72,6 +171,7 @@ function menu() {
       { label: "Download models…", click: getModels },
       { label: "Install or update YouTube support (yt-dlp)…", click: getYtDlp },
       { label: "Open the models folder", click: () => shell.openPath(modelsDir) },
+      { label: "Check for updates…", click: () => checkForUpdate(true) },
       { type: "separator" },
       mac ? { role: "close" } : { role: "quit" },
     ] },
@@ -100,6 +200,11 @@ app.whenReady().then(async () => {
   url = `http://127.0.0.1:${server.address().port}/`;
   menu();
   open();
+
+  // A newer release, if there is one. Not when run from source.
+  if ((app.isPackaged || process.env.TRANSCRIBE_RELEASES_URL) && !process.env.TRANSCRIBE_NO_PROMPT) {
+    if (await checkForUpdate()) return;
+  }
 
   // First launch: offer the models. Without them the page still works, with the small general model.
   if (missingModels(modelsDir).length === 4 && !process.env.TRANSCRIBE_NO_PROMPT) {
