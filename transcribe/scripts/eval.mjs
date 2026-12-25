@@ -13,7 +13,8 @@
 // beats and bar lines are then scored too, each counting as right within 70 ms.
 //
 // A detected note counts as right when its pitch matches and its onset is
-// within 50 ms, the usual "note onset" F-measure. Needs Playwright, which is
+// within 50 ms, the usual "note onset" F-measure. Add --isolate to tick
+// "Full song: isolate the instrument first", for recordings of a full mix. Needs Playwright, which is
 // not installed by default: npm install --no-save playwright && npx playwright install chromium
 // EVAL_URL overrides the page address (default http://localhost:8123/).
 
@@ -21,7 +22,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import midiPkg from "@tonejs/midi";
 
-const [instrument, modelList, ...files] = process.argv.slice(2);
+const isolate = process.argv.includes("--isolate");
+const [instrument, modelList, ...files] = process.argv.slice(2).filter((a) => a !== "--isolate");
 if (!instrument || !modelList || !files.length) {
   console.error("usage: node scripts/eval.mjs <guitar|piano> <model,model,...> <audio files...>");
   process.exit(2);
@@ -84,6 +86,10 @@ if (missing.length) {
   process.exit(1);
 }
 await page.selectOption("#instrument", instrument);
+if (isolate) {
+  if (await page.isDisabled("#isolate")) { console.error('The separation model is not downloaded. Run "npm run models".'); await browser.close(); process.exit(1); }
+  await page.check("#isolate");
+}
 
 const totals = Object.fromEntries(models.map((m) => [m, []]));
 const beatScores = [], barScores = [];

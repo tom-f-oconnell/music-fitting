@@ -4,12 +4,17 @@
 import { Midi } from "@tonejs/midi";
 import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
-import { MODELS, BEATS } from "./models.js";
+import { MODELS, BEATS, SEPARATOR } from "./models.js";
+import { wavBytes, KEEP } from "./separate.js";
 
 const $ = (id) => document.getElementById(id);
 // `out` is the model's raw output for `file`, kept so thresholds, tempo and
 // instrument can change without running the model again.
-const state = { file: null, doneFile: null, name: "", model: null, out: null, beatInfo: null, result: null, busy: false, again: false };
+const state = {
+  file: null, doneFile: null, doneKey: null, name: "", model: null, out: null, beatInfo: null, result: null, busy: false, again: false,
+  decoded: null, // {file, audio}: the file as decoded, at its own sample rate
+  stem: null, // {file, instrument, audio}: the isolated instrument, 44.1 kHz stereo
+};
 const have = {}; // model id -> downloaded?
 let api = null;
 
@@ -18,22 +23,53 @@ function status(msg, pct = null) {
   $("bar").style.width = pct === null ? "0" : `${Math.round(pct * 100)}%`;
 }
 
-/** Decode an audio or video file to mono at the sample rate the model wants. */
-async function decode(file, sampleRate) {
-  const buf = await file.arrayBuffer();
+/** Decode an audio or video file, at its own sample rate and channel count. */
+async function decodeFile(file) {
+  if (state.decoded?.file === file) return state.decoded.audio;
   const ctx = new AudioContext();
-  let audio;
   try {
-    audio = await ctx.decodeAudioData(buf);
+    const audio = await ctx.decodeAudioData(await file.arrayBuffer());
+    state.decoded = { file, audio };
+    return audio;
+  } catch (e) {
+    throw new Error(`Could not read this file (${e.message || e}). Videos need a format your browser plays, such as MP4 or WebM.`);
   } finally {
     ctx.close();
   }
-  const off = new OfflineAudioContext(1, Math.ceil(audio.duration * sampleRate), sampleRate);
+}
+
+/** Resample an AudioBuffer, mixing it to the given number of channels. */
+function resample(audio, sampleRate, channels = 1) {
+  const off = new OfflineAudioContext(channels, Math.ceil(audio.duration * sampleRate), sampleRate);
   const src = off.createBufferSource();
   src.buffer = audio;
   src.connect(off.destination);
   src.start();
   return off.startRendering();
+}
+
+/** Whether to pull the instrument out of a full mix first. */
+const isolating = () => $("isolate").checked && have.separator;
+
+/** What a finished run depends on besides the file: rerun when this changes. */
+const runKey = () => `${chosenModel().id}|${isolating() ? $("instrument").value : ""}`;
+
+/** The instrument isolated from the mix, found once for each file and instrument. */
+async function isolate(file, audio, instrument) {
+  if (state.stem?.file === file && state.stem.instrument === instrument) return state.stem.audio;
+  status(`Isolating the ${instrument}…`, 0);
+  const mix = await resample(audio, SEPARATOR.sampleRate, 2);
+  const [left, right] = await SEPARATOR.run(mix, KEEP[instrument],
+    (p) => status(`Isolating the ${instrument}… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+  const stem = new AudioBuffer({ numberOfChannels: 2, length: left.length, sampleRate: SEPARATOR.sampleRate });
+  stem.copyToChannel(left, 0);
+  stem.copyToChannel(right, 1);
+  state.stem = { file, instrument, audio: stem };
+  const player = $("stemAudio");
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(new Blob([wavBytes([left, right], SEPARATOR.sampleRate)], { type: "audio/wav" }));
+  $("stemLabel").textContent = `Isolated ${instrument}:`;
+  return stem;
 }
 
 /** The model to use: the one picked, or on "auto" the instrument's own if downloaded. */
@@ -76,32 +112,30 @@ async function transcribe() {
   // A file or model chosen while another run is going is picked up when it ends.
   if (state.busy) { state.again = true; return; }
   state.busy = true;
-  const model = chosenModel(), file = state.file;
+  const model = chosenModel(), file = state.file, key = runKey(), instrument = $("instrument").value;
   try {
     status("Reading audio…");
-    let audio;
-    try {
-      audio = await decode(file, model.sampleRate);
-    } catch (e) {
-      throw new Error(`Could not read this file (${e.message || e}). Videos need a format your browser plays, such as MP4 or WebM.`);
-    }
-    status(`Finding notes in ${audio.duration.toFixed(1)} s of audio…`, 0);
+    const original = await decodeFile(file);
     const t0 = performance.now();
+    const source = isolating() ? await isolate(file, original, instrument) : original;
+    $("stemRow").hidden = !isolating();
+    const audio = await resample(source, model.sampleRate);
+    status(`Finding notes in ${audio.duration.toFixed(1)} s of audio…`, 0);
     const out = await model.run(audio,
       (p) => status(`Finding notes… ${Math.round(p * 100)}%`, p),
       (msg) => status(msg));
-    // Beats depend only on the file, so they are found once for each file.
+    // Beats depend only on the file, so they are found once for each file,
+    // and from the whole mix, where drums and bass make them clearer.
     let beatInfo = state.doneFile === file ? state.beatInfo : null;
     if (!beatInfo && have.beats) {
       status("Finding beats…", 0);
-      const audio22 = audio.sampleRate === BEATS.sampleRate ? audio : await decode(file, BEATS.sampleRate);
-      beatInfo = await BEATS.run(audio22, (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+      beatInfo = await BEATS.run(await resample(original, BEATS.sampleRate), (p) => status(`Finding beats… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
-    Object.assign(state, { model, out, beatInfo, doneFile: file });
+    Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key });
     render();
-    status(`Done in ${secs} s with ${model.label} (${out.backend}).`, 1);
+    status(`Done in ${secs} s with ${model.label}${key.endsWith("|") ? "" : `, after isolating the ${instrument}`} (${out.backend}).`, 1);
   } catch (e) {
     console.error(e);
     status(`Failed: ${e.message || e}`);
@@ -109,7 +143,7 @@ async function transcribe() {
     state.busy = false;
     if (state.again) {
       state.again = false;
-      if (state.file !== state.doneFile || chosenModel() !== state.model) transcribe();
+      if (state.file !== state.doneFile || runKey() !== state.doneKey) transcribe();
     }
   }
 }
@@ -121,9 +155,9 @@ function handleFile(file) {
   transcribe();
 }
 
-/** After a change of instrument or model: rerun only if the model to use changed. */
+/** After a change of instrument, model or isolation: rerun only if the run would differ. */
 function modelMaybeChanged() {
-  if (state.file && chosenModel() !== state.model) transcribe();
+  if (state.file && runKey() !== state.doneKey) transcribe();
   else if (!state.busy) render();
 }
 
@@ -155,12 +189,15 @@ async function listModels() {
     sel.append(opt);
   }
   have.beats = await BEATS.available();
+  have.separator = await SEPARATOR.available();
+  $("isolate").disabled = !have.separator;
   const missing = ["guitar", "piano"].filter((id) => !have[id]);
   const hints = [missing.length
     ? `The ${missing.join(" and ")} model${missing.length > 1 ? "s are" : " is"} not downloaded, so Basic Pitch is used instead.`
     : "Auto uses the guitar or piano model to match the instrument."];
   if (!have.beats) hints.push("The beat tracker is not downloaded, so tempo is estimated from note onsets, which is often wrong.");
-  if (missing.length || !have.beats) hints.push('Run "npm run models" in transcribe/ to get what is missing.');
+  if (!have.separator) hints.push("The separation model is not downloaded, so full songs cannot be split.");
+  if (missing.length || !have.beats || !have.separator) hints.push('Run "npm run models" in transcribe/ to get what is missing.');
   $("modelHint").textContent = hints.join(" ");
 }
 
@@ -180,7 +217,7 @@ function init() {
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", async (e) => { e.preventDefault(); drop.classList.remove("over"); await ready; handleFile(e.dataTransfer.files[0]); });
-  for (const id of ["instrument", "model"]) $(id).addEventListener("change", modelMaybeChanged);
+  for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
   for (const id of ["bpm", "onset", "frame", "showTab", "cleanup"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());

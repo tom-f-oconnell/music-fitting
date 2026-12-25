@@ -5,6 +5,7 @@ import * as tf from "@tensorflow/tfjs";
 import { BasicPitch, outputToNotesPoly, addPitchBendsToNoteEvents, noteFramesToTime } from "@spotify/basic-pitch";
 import * as crnn from "./crnn.js";
 import * as beatthis from "./beatthis.js";
+import * as separate from "./separate.js";
 
 // Basic Pitch's own frame-to-time mapping (it trims an overlap per 2 s window).
 const BP_SR = 22050, BP_HOP = 256, BP_FPS = Math.floor(BP_SR / BP_HOP);
@@ -133,5 +134,29 @@ export const BEATS = {
       return { beat: res.beat.data, downbeat: res.downbeat.data };
     }, onProgress);
     return beatthis.decodeBeats(out);
+  },
+};
+
+const separatorUrl = new URL("./models/htdemucs_6s.onnx", document.baseURI).href;
+
+/** HT Demucs, 6 stems: pulls the guitar or the piano out of a full mix. */
+export const SEPARATOR = {
+  label: "HT Demucs 6-stem",
+  sampleRate: separate.SAMPLE_RATE,
+  async available() {
+    try { return (await fetch(separatorUrl, { method: "HEAD" })).ok; } catch { return false; }
+  },
+  /** audio: a stereo AudioBuffer at 44.1 kHz. stems: a name or names to sum. Returns [left, right]. */
+  async run(audio, stem, onProgress, onStatus = () => {}) {
+    const o = await loadOrt();
+    if (!sessions.has("separator")) {
+      onStatus("Loading the separation model (about 285 MB the first time)…");
+      sessions.set("separator", await o.InferenceSession.create(separatorUrl, { executionProviders: ["wasm"] }));
+    }
+    const session = sessions.get("separator");
+    return separate.separateStem(audio.getChannelData(0), audio.getChannelData(1), stem, async (input) => {
+      const res = await session.run({ mix: new o.Tensor("float32", input, [1, 2, separate.SEGMENT]) });
+      return res.stems.data;
+    }, onProgress);
   },
 };

@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1>Transcribe guitar or piano</h1>
-  <p>Drop a recording of a solo guitar or piano, or a video of one. Everything runs in this browser tab; nothing is uploaded.</p>
+  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. Everything runs in this browser tab; nothing is uploaded.</p>
 </header>
 
 <section class="controls">
@@ -26,6 +26,7 @@
       <select id="model"><option value="auto">Auto</option></select>
     </label>
     <label title="Leave empty to use the detected beats. A tempo typed here replaces them and assumes 4/4.">Tempo <input id="bpm" type="number" min="30" max="300" placeholder="auto" size="5"> BPM</label>
+    <label title="For a song with other instruments or singing. Slow: several times the length of the song."><input id="isolate" type="checkbox"> Full song: isolate the instrument first</label>
     <label id="showTabLabel"><input id="showTab" type="checkbox" checked> Show tab</label>
   </div>
   <p id="modelHint" class="hint"></p>
@@ -41,6 +42,10 @@
 </section>
 
 <section id="results" hidden>
+  <div id="stemRow" class="row" hidden>
+    <span id="stemLabel"></span>
+    <audio id="stemAudio" controls></audio>
+  </div>
   <div class="row">
     <button id="play">Play</button>
     <button id="dlXml">Download MusicXML</button>
@@ -56,6 +61,7 @@
   or when downloaded the guitar model of <a href="https://arxiv.org/abs/2402.15258">Riley et al.</a> (MIT) and the piano model of
   <a href="https://github.com/bytedance/piano_transcription">Kong et al.</a> (CC BY 4.0, converted to ONNX without its pedal part).
   Beats, when downloaded: <a href="https://github.com/CPJKU/beat_this">Beat This!</a> (MIT).
+  Isolating an instrument, when downloaded: <a href="https://github.com/facebookresearch/demucs">HT Demucs</a> 6-stem (MIT).
   Notation: <a href="https://alphatab.net">alphaTab</a> (MPL-2.0). Rhythm, fingering and key are simple heuristics; see README.
 </footer>
 <script type="module" src="app.js"></script>

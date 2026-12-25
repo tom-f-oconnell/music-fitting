@@ -1,6 +1,6 @@
 // Bundle the page into dist/ and copy the models and the libraries' own files
 // next to it. `node build.mjs --serve` also serves dist/ on
-// http://localhost:8123 and rebuilds on change.
+// http://localhost:8123 (or --port N) and rebuilds on change.
 import * as esbuild from "esbuild";
 import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -56,7 +56,7 @@ if (serve) {
     ".json": "application/json", ".wasm": "application/wasm", ".woff": "font/woff", ".woff2": "font/woff2", ".map": "application/json",
   };
   const root = resolve(out);
-  createServer((req, res) => {
+  const server = createServer((req, res) => {
     let path = normalize(join(root, decodeURIComponent(new URL(req.url, "http://x").pathname)));
     if (!path.startsWith(root)) { res.writeHead(403).end(); return; }
     if (existsSync(path) && statSync(path).isDirectory()) path = join(path, "index.html");
@@ -70,7 +70,17 @@ if (serve) {
       "Cross-Origin-Embedder-Policy": "require-corp",
     });
     if (req.method === "HEAD") res.end(); else createReadStream(path).pipe(res);
-  }).listen(8123, "127.0.0.1", () => console.log("Serving on http://localhost:8123"));
+  });
+  // `npm run serve -- --port 9000` uses another port.
+  const at = process.argv.indexOf("--port");
+  const port = at > 0 ? Number(process.argv[at + 1]) : 8123;
+  server.on("error", (e) => {
+    console.error(e.code === "EADDRINUSE"
+      ? `Port ${port} is already in use. Try: npm run serve -- --port ${port + 1}`
+      : `Could not start the server: ${e.message}`);
+    process.exit(1);
+  });
+  server.listen(port, "127.0.0.1", () => console.log(`Serving on http://localhost:${port}  (Ctrl+C to stop)`));
 } else {
   await esbuild.build(opts);
 }

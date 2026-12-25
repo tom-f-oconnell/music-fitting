@@ -41,6 +41,17 @@
           "sha256": "66f856129d70b3540aeef9b9cdf0fd7f96d24fd676810f110a7547ec332a511a"
         }
       ]
+    },
+    "separator": {
+      "about": "HT Demucs 6-stem source separation (htdemucs_6s), Rouard, Massa and Défossez 2023. Weights MIT. Only needed to isolate an instrument from a full song.",
+      "url": "https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/0c850a01007f48d94900b21b49a0d0ae1a17239f",
+      "files": [
+        {
+          "name": "htdemucs_6s.onnx",
+          "bytes": 284797240,
+          "sha256": "a3f5050696cda4b2344d465123acb21ee699dad7d0634dba1d282497a04ac86a"
+        }
+      ]
     }
   }
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Download the guitar and piano transcription models and the beat tracker (80 to 100 MB
-// each) into transcribe/models/, and check each file's size and SHA-256.
+// Download the guitar and piano transcription models, the beat tracker (80 to
+// 100 MB each) and the source separation model (285 MB) into
+// transcribe/models/, and check each file's size and SHA-256.
 //
-//   node scripts/download-models.mjs            all three models
-//   node scripts/download-models.mjs guitar     only one (guitar | piano | beats)
+//   node scripts/download-models.mjs            all four models, about 570 MB
+//   node scripts/download-models.mjs guitar     only some (guitar | piano | beats | separator)
 //   node scripts/download-models.mjs --check    verify what is there, download nothing
 //
 // Files that are already present and correct are skipped. Needs Node 18+.
@@ -42,9 +43,9 @@ async function isGood(path, file) {
   return existsSync(path) && statSync(path).size === file.bytes && (await sha256(path)) === file.sha256;
 }
 
-async function download(file) {
+async function download(file, from) {
   const path = join(dest, file.name), tmp = `${path}.part`;
-  const res = await fetch(`${base}/${file.name}`);
+  const res = await fetch(`${from}/${file.name}`);
   if (!res.ok) throw new Error(`${file.name}: HTTP ${res.status} from ${res.url}`);
   let got = 0, shown = -1;
   const mb = (n) => (n / 1e6).toFixed(1);
@@ -78,7 +79,8 @@ for (const name of names) {
     if (await isGood(path, file)) { console.log(`  ${file.name}  ok`); continue; }
     if (checkOnly) { console.log(`  ${file.name}  ${existsSync(path) ? "WRONG (size or hash)" : "missing"}`); failed = true; continue; }
     try {
-      await download(file);
+      // A model can come from its own repository; the override replaces them all.
+      await download(file, process.env.MUSICFIT_MODELS_URL || model.url || base);
       console.log(`  ${file.name}  downloaded and verified`);
     } catch (e) {
       console.error(`  ${e.message}`);
