@@ -3,7 +3,8 @@
 # - Push a tag like transcribe-v0.1.0 to build the installers and publish
 #   them as a GitHub release with that version.
 # - Or run it by hand from the Actions tab ("Run workflow") to build only;
-#   the installers are then attached to the run as artifacts.
+#   the installers are then attached to the run as artifacts. Pull requests
+#   that change transcribe/ build the same way.
 #
 # The Mac app is signed and notarized when these repository secrets exist
 # (see transcribe/README.md, "Signing the Mac app"); otherwise it is ad-hoc
@@ -16,6 +17,9 @@ on:
   push:
     tags: ["transcribe-v*"]
   workflow_dispatch:
+  # Pull requests that touch the app build the installers too, without releasing.
+  pull_request:
+    paths: ["transcribe/**", ".github/workflows/transcribe-release.yml"]
 
 permissions:
   contents: read
