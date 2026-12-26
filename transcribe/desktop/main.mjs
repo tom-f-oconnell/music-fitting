@@ -28,6 +28,7 @@ const { installYtDlp } = await import("../scripts/download-ytdlp.mjs");
 const { forgetTool } = await import("../scripts/link-helper.mjs");
 const { RELEASES_API, pickUpdate } = await import("./update.mjs");
 
+const PORT = 47813;
 let win, url, busy = false;
 
 function title(text) { if (win && !win.isDestroyed()) win.setTitle(text ? `Transcribe: ${text}` : "Transcribe"); }
@@ -196,7 +197,11 @@ app.on("window-all-closed", () => app.quit());
 // Not a top-level await: Electron holds back "ready" until this file has loaded.
 app.whenReady().then(async () => {
   const server = createAppServer({ root: join(here, "..", "dist"), modelsDir });
-  await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+  // The same port each time, so the page's remembered settings (which the
+  // browser keeps per address) carry over between launches. If something
+  // else has it, any free port will do and only the settings are not kept.
+  const listen = (port) => new Promise((ok, fail) => server.once("error", fail).listen(port, "127.0.0.1", () => { server.removeListener("error", fail); ok(); }));
+  await listen(PORT).catch(() => listen(0));
   url = `http://127.0.0.1:${server.address().port}/`;
   menu();
   open();
