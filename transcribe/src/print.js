@@ -8,15 +8,25 @@ const MARGIN_IN = 0.5;   // on every side
 const CONTENT_PX = 1800; // drawn width of the music, about 240 dots per inch on Letter
 const BASE_WIDTH = 720;  // the width, in CSS pixels, the music is laid out for
 
+// For printing, the height of the music on a page as a share of its width.
+// The printer and the print dialog decide the paper and the margins, which
+// the page cannot see, so this is a shape that fits inside all the usual
+// ones: Letter and A4, with margins from none to an inch.
+const PRINT_SHAPE = 1.25;
+
 /**
  * alphaTab: the library module. prepare(score) sets which staves show.
- * Returns {paper, pages: [canvas]}, each canvas a whole page with margins.
+ * Returns {paper, pages: [canvas]}. For a PDF each canvas is a whole sheet
+ * of `paper` with its margins. With forPrint each canvas is only the music
+ * for one sheet, with no margins of its own, because the print system adds
+ * them.
  */
-export async function renderPages(alphaTab, xml, { prepare = () => {}, fontDirectory, scale = 0.9 }) {
+export async function renderPages(alphaTab, xml, { prepare = () => {}, fontDirectory, scale = 0.9, forPrint = false }) {
   const paper = paperFor(navigator.language);
   const ppi = CONTENT_PX / (paper.widthPt / 72 - 2 * MARGIN_IN);
-  const pageW = Math.round((paper.widthPt / 72) * ppi), pageH = Math.round((paper.heightPt / 72) * ppi);
-  const margin = Math.round(MARGIN_IN * ppi);
+  const margin = forPrint ? 0 : Math.round(MARGIN_IN * ppi);
+  const pageW = forPrint ? CONTENT_PX : Math.round((paper.widthPt / 72) * ppi);
+  const pageH = forPrint ? Math.round(CONTENT_PX * PRINT_SHAPE) : Math.round((paper.heightPt / 72) * ppi);
 
   const host = document.createElement("div");
   host.style.cssText = `position:absolute; left:-100000px; top:0; width:${CONTENT_PX}px; background:#fff;`;
@@ -53,12 +63,14 @@ export async function renderPages(alphaTab, xml, { prepare = () => {}, fontDirec
     return {
       paper,
       pages: paginate(rows, pageH - 2 * margin).map((indexes) => {
+        const top = rows[indexes[0]].y, last = rows[indexes.at(-1)];
         const page = document.createElement("canvas");
-        page.width = pageW; page.height = pageH;
+        page.width = pageW;
+        // A printed page is only as tall as its music, so it always fits the sheet.
+        page.height = forPrint ? Math.ceil(last.y + last.height - top) : pageH;
         const ctx = page.getContext("2d");
         ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, pageW, pageH);
-        const top = rows[indexes[0]].y;
+        ctx.fillRect(0, 0, page.width, page.height);
         for (const i of indexes) for (const c of rows[i].chunks) ctx.drawImage(c.canvas, margin + c.x, margin + c.y - top, c.width, c.height);
         return page;
       }),

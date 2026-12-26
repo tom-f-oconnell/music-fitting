@@ -232,12 +232,12 @@ function showStaves(score) {
 }
 
 /** Lay the current score out as paper pages and hand them to `use`. */
-async function withPages(buttonId, use) {
+async function withPages(buttonId, use, forPrint = false) {
   if (!state.result) return;
   const button = $(buttonId), label = button.textContent;
   button.disabled = true; button.textContent = "Preparing…";
   try {
-    await use(await renderPages(alphaTab, state.result.xml, { prepare: showStaves, fontDirectory: api.settings.core.fontDirectory }));
+    await use(await renderPages(alphaTab, state.result.xml, { prepare: showStaves, fontDirectory: api.settings.core.fontDirectory, forPrint }));
   } catch (e) {
     console.error(e);
     status(`Failed: ${e.message || e}`);
@@ -318,7 +318,7 @@ function init() {
   $("play").addEventListener("click", () => api.playPause());
   $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.result.xml, "application/vnd.recordare.musicxml+xml"));
   $("dlPdf").addEventListener("click", () => withPages("dlPdf", async (pages) => download(`${state.name}.pdf`, await pagesToPdf(pages, state.name), "application/pdf")));
-  $("print").addEventListener("click", () => withPages("print", (pages) => printPages(pages, $("printPages"))));
+  $("print").addEventListener("click", () => withPages("print", (pages) => printPages(pages, $("printPages")), true));
   $("copyXml").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(state.result.xml); $("copyXml").textContent = "Copied"; }
     catch { $("copyXml").textContent = "Copy failed"; }
