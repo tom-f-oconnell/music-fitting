@@ -130,8 +130,12 @@ jobs:
             transcribe/release/*.dmg
             transcribe/release/*.AppImage
 
+  # Publishes whatever was built. GitHub often has no free Mac machine and
+  # cancels that build, so the release does not wait for it: Windows and Linux
+  # go out, and "Re-run failed jobs" on the run later adds the Mac installers
+  # to the same release.
   release:
-    if: needs.plan.outputs.version != ''
+    if: always() && needs.plan.outputs.version != ''
     needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
@@ -146,9 +150,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          # Creates the tag at this commit if it was not pushed already.
-          gh release create "transcribe-v$VERSION" installers/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Transcribe $VERSION" \
-            --notes "Desktop app for transcribing guitar or piano recordings to tab and sheet music. Download the installer for your system below: .exe for Windows, .dmg for Mac (arm64 for Apple silicon, x64 for Intel), .AppImage for Linux. The transcription models are downloaded on first launch. See transcribe/README.md."
+          tag="transcribe-v$VERSION"
+          shopt -s nullglob
+          exe=(installers/*.exe); appimage=(installers/*.AppImage); dmg=(installers/*.dmg)
+          if [ ${#exe[@]} -eq 0 ] || [ ${#appimage[@]} -eq 0 ]; then
+            echo "::error::The Windows or Linux installer is missing, so nothing was released."; exit 1
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run: add only the installers the release does not have yet.
+            have="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+            for f in installers/*; do
+              if grep -qxF "$(basename "$f")" <<< "$have"; then continue; fi
+              echo "Adding $(basename "$f")"
+              gh release upload "$tag" "$f" --repo "$GITHUB_REPOSITORY"
+            done
+          else
+            # Creates the tag at this commit if it was not pushed already.
+            gh release create "$tag" installers/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Transcribe $VERSION" \
+              --notes "Desktop app for transcribing guitar or piano recordings to tab and sheet music. Download the installer for your system below: .exe for Windows, .dmg for Mac (arm64 for Apple silicon, x64 for Intel), .AppImage for Linux. The transcription models are downloaded on first launch. See transcribe/README.md."
+          fi
+          if [ ${#dmg[@]} -eq 0 ]; then
+            echo "::warning::Released without the Mac installers, because the Mac build did not finish. Press \"Re-run failed jobs\" on this run to build them and add them to the release."
+          fi
