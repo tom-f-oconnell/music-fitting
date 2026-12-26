@@ -55,13 +55,27 @@ async function findTool() {
   return tool;
 }
 
-/** The link as a URL if it is an http(s) YouTube address, else null. */
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/**
+ * The video a YouTube link points at, as a plain watch address with nothing
+ * but the video's id, or null if the link is not a single YouTube video.
+ * Everything else in the link is dropped: the playlist it was opened from,
+ * the time it starts at, and sharing or tracking parameters. Handles
+ * watch?v=, youtu.be/, /shorts/, /live/ and /embed/ links.
+ */
 export function youtubeUrl(text) {
   let u;
   try { u = new URL(String(text).trim()); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-  if (!HOSTS.has(u.hostname.toLowerCase()) || u.username || u.password) return null;
-  return u;
+  const host = u.hostname.toLowerCase();
+  if (!HOSTS.has(host) || u.username || u.password) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  let id = null;
+  if (host === "youtu.be") id = parts[0];
+  else if (parts[0] === "watch") id = u.searchParams.get("v");
+  else if (["shorts", "live", "embed", "v"].includes(parts[0])) id = parts[1];
+  return id && VIDEO_ID.test(id) ? new URL(`https://www.youtube.com/watch?v=${id}`) : null;
 }
 
 /** The last line of yt-dlp's error output, without its "ERROR:" prefix. */
@@ -90,7 +104,7 @@ export async function handleLink(req, res) {
   if (link === null) { json(res, 200, { available: !!found, tool: found ? `yt-dlp ${found.version}` : null }); return true; }
   if (!found) { json(res, 503, { error: 'yt-dlp is not installed. Run "npm run ytdlp" in transcribe/ and restart the server.' }); return true; }
   const target = youtubeUrl(link);
-  if (!target) { json(res, 400, { error: "That is not a YouTube link." }); return true; }
+  if (!target) { json(res, 400, { error: "That is not a link to a single YouTube video. Open the video and copy its address." }); return true; }
 
   const dir = mkdtempSync(join(tmpdir(), "transcribe-link-"));
   try {

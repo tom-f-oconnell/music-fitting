@@ -94,6 +94,10 @@ dropped file.
   the FastAPI mount, has no link box. It listens on your own machine only,
   answers only the page itself, accepts only YouTube addresses, skips videos
   longer than 20 minutes, and deletes the audio once the page has it.
+- Any form of a video's link works (`watch?v=`, `youtu.be/`, Shorts, live,
+  embed). Only the video's id is used: a playlist, start time or sharing
+  code in the link is dropped, so the whole video is fetched. A link to a
+  playlist or channel by itself is refused.
 - Use it for recordings you are allowed to download, such as your own
   uploads. Downloading other videos can be against YouTube's terms.
 
@@ -372,10 +376,12 @@ COOP and COEP headers; a plain static server gives one thread.
   `NODE_USE_ENV_PROXY=1` set alongside `HTTPS_PROXY`.
 - **The page says a model is not downloaded.** Run `npm run models`, then
   stop and restart `npm run serve`, which copies the models into `dist/`.
-- **Printing or the PDF.** "Download PDF" and "Print" lay the score out on
-  Letter paper where that is the norm and A4 elsewhere, going by the
-  browser's language. The pages are images at about 240 dots per inch, so
-  the text in the PDF cannot be selected. To print at another size, use
+- **Printing or the PDF.** "Download PDF" lays the score out on Letter paper
+  where that is the norm and A4 elsewhere, going by the browser's language,
+  with half-inch margins. "Print" sends only the music and lets the printer
+  or the print dialog set the paper and margins, so nothing is cut off; it
+  asks for half an inch. The pages are images at about 240 dots per inch,
+  so the text in the PDF cannot be selected. For another size, use
   "Download MusicXML" and open it in a notation program.
 - **It is slow.** Everything runs on the CPU through WebAssembly. Expect about
   0.7 s per second of audio, and about 1.5 s per second with instrument
