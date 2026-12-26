@@ -91,7 +91,7 @@ function setThresholds(model) {
 function render() {
   if (!state.out) return;
   const inst = $("instrument").value, model = state.model;
-  $("showTabLabel").hidden = inst !== "guitar";
+  updateTabBox();
   const bpmIn = $("bpm").value.trim();
   const notes = model.decode(state.out, { onset: +$("onset").value, frame: +$("frame").value, instrument: inst });
   const res = notesToScore(notes, model.onsetRows(state.out), model.fps, {
@@ -218,6 +218,47 @@ function handleFile(file) {
 }
 
 /** After a change of instrument, model or isolation: rerun only if the run would differ. */
+// ---- Settings that are remembered between visits ---------------------------
+// Kept in the browser's storage for this page, which the installed web app
+// and the desktop app also have.
+const SETTINGS_KEY = "transcribe-settings-v1";
+let wantTab = true; // the "Show tab" choice for guitar; piano never shows tab
+
+function savedSettings() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; }
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      instrument: $("instrument").value, model: $("model").value,
+      isolate: $("isolate").checked, showTab: wantTab, cleanup: $("cleanup").checked,
+    }));
+  } catch { /* storage is off or full: settings just are not remembered */ }
+}
+
+/** Put the saved settings back. Called once the model list is known. */
+function restoreSettings() {
+  const saved = savedSettings();
+  if ([...$("instrument").options].some((o) => o.value === saved.instrument)) $("instrument").value = saved.instrument;
+  // A model that is no longer available falls back to Auto.
+  const model = [...$("model").options].find((o) => o.value === saved.model);
+  if (model && !model.disabled) $("model").value = saved.model;
+  if (typeof saved.isolate === "boolean") $("isolate").checked = saved.isolate && !$("isolate").disabled;
+  if (typeof saved.showTab === "boolean") wantTab = saved.showTab;
+  if (typeof saved.cleanup === "boolean") $("cleanup").checked = saved.cleanup;
+  updateTabBox();
+}
+
+/** "Show tab" applies to guitar only: for piano it is greyed out and off. */
+function updateTabBox() {
+  const piano = $("instrument").value !== "guitar";
+  $("showTab").disabled = piano;
+  $("showTab").checked = !piano && wantTab;
+  $("showTabLabel").classList.toggle("off", piano);
+  $("showTabLabel").title = piano ? "Tab is only for guitar. Piano is always shown as sheet music." : "Show guitar tab under the notes.";
+}
+
 function modelMaybeChanged() {
   if (state.file && runKey() !== state.doneKey) transcribe();
   else if (!state.busy) render();
@@ -227,7 +268,7 @@ function modelMaybeChanged() {
 function showStaves(score) {
   for (const st of score.tracks[0].staves) {
     st.showStandardNotation = true;
-    st.showTablature = $("instrument").value === "guitar" && $("showTab").checked;
+    st.showTablature = $("instrument").value === "guitar" && wantTab;
   }
 }
 
@@ -304,7 +345,7 @@ function init() {
   window.transcribeState = state;
 
   registerServiceWorker();
-  const ready = listModels();
+  const ready = listModels().then(restoreSettings);
   findLinkHelper();
   $("linkRow").addEventListener("submit", async (e) => { e.preventDefault(); await ready; handleLink($("link").value.trim()); });
   $("file").addEventListener("change", async (e) => { await ready; handleFile(e.target.files[0]); });
@@ -312,6 +353,9 @@ function init() {
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", async (e) => { e.preventDefault(); drop.classList.remove("over"); await ready; handleFile(e.dataTransfer.files[0]); });
+  $("showTab").addEventListener("change", () => { wantTab = $("showTab").checked; });
+  $("instrument").addEventListener("change", updateTabBox);
+  for (const id of ["instrument", "model", "isolate", "showTab", "cleanup"]) $(id).addEventListener("change", saveSettings);
   for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
   for (const id of ["bpm", "onset", "frame", "showTab", "cleanup"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });

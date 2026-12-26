@@ -29,3 +29,5 @@ footer { margin-top: 2rem; font-size: .85rem; }
   #printPages canvas { display: block; width: 100%; height: auto; max-height: 100vh; object-fit: contain; object-position: top; break-after: page; break-inside: avoid; }
   #printPages canvas:last-child { break-after: auto; }
 }
+label.off { opacity: .5; cursor: not-allowed; }
+label.off input { cursor: not-allowed; }
