@@ -193,16 +193,26 @@ npm run dist       # build the installer for the system you are on, into release
 ### Making a release
 
 `.github/workflows/transcribe-release.yml` builds all three on GitHub's
-machines. Push a tag named `transcribe-v` plus the version:
+machines and publishes them. There are two ways to start it:
 
-```sh
-git tag transcribe-v0.1.0
-git push origin transcribe-v0.1.0
-```
+- **From GitHub, with no terminal.** Open the repository's Actions tab,
+  choose "Transcribe desktop release", press "Run workflow", type the new
+  version (such as `0.3.0`) and run it on `main`. It creates the tag
+  `transcribe-v0.3.0` and the release itself. This also works from a phone.
+- **By pushing a tag:**
+
+  ```sh
+  git tag transcribe-v0.3.0
+  git push origin transcribe-v0.3.0
+  ```
 
 About ten minutes later the installers are on the Releases page under that
-version. To build without releasing, run the workflow by hand from the
-Actions tab; the installers are attached to the run.
+version. A version that was already released is refused. To build without
+releasing, run the workflow by hand with the version left empty; the
+installers are attached to the run.
+
+If the Mac build is cancelled with "The job was not acquired by Runner",
+GitHub had no free Mac machine: press "Re-run failed jobs" on the run.
 
 ### Signing the Mac app
 

@@ -1,10 +1,14 @@
 # Builds the Transcribe desktop app (transcribe/) for Windows, macOS and Linux.
 #
-# - Push a tag like transcribe-v0.1.0 to build the installers and publish
-#   them as a GitHub release with that version.
-# - Or run it by hand from the Actions tab ("Run workflow") to build only;
-#   the installers are then attached to the run as artifacts. Pull requests
-#   that change transcribe/ build the same way.
+# To release, either:
+# - run it by hand from the Actions tab ("Run workflow") and type a version
+#   such as 0.3.0. It builds the installers from main, then creates the tag
+#   transcribe-v0.3.0 and a GitHub release with them; or
+# - push a tag like transcribe-v0.3.0 yourself, which does the same.
+#
+# Run by hand with the version left empty, it only builds; the installers
+# are then attached to the run as artifacts. Pull requests that change
+# transcribe/ build the same way.
 #
 # The Mac app is signed and notarized when these repository secrets exist
 # (see transcribe/README.md, "Signing the Mac app"); otherwise it is ad-hoc
@@ -17,6 +21,11 @@ on:
   push:
     tags: ["transcribe-v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, such as 0.3.0. Leave empty to build without releasing."
+        required: false
+        type: string
   # Pull requests that touch the app build the installers too, without releasing.
   pull_request:
     paths: ["transcribe/**", ".github/workflows/transcribe-release.yml"]
@@ -25,7 +34,35 @@ permissions:
   contents: read
 
 jobs:
+  # Works out the version to release, if any, and refuses a bad or used one
+  # before any installer is built.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TYPED: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/transcribe-v* ]]; then
+            version="${GITHUB_REF_NAME#transcribe-v}"
+          else
+            version="${TYPED#transcribe-v}"; version="${version#v}"
+          fi
+          if [ -z "$version" ]; then echo "Building only, with no release."; exit 0; fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::\"$version\" is not a version like 0.3.0."; exit 1
+          fi
+          if gh release view "transcribe-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release transcribe-v$version already exists. Choose a higher version."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing version $version."
+
   build:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -44,9 +81,11 @@ jobs:
           cache-dependency-path: transcribe/package-lock.json
       - run: npm ci
       - run: npm test
-      - name: Take the version from the tag
-        if: startsWith(github.ref, 'refs/tags/transcribe-v')
-        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#transcribe-v}"
+      - name: Set the version being released
+        if: needs.plan.outputs.version != ''
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: npm version --no-git-tag-version --allow-same-version "$VERSION"
       - name: Set up Mac signing, if the secrets exist
         if: runner.os == 'macOS'
         env:
@@ -92,8 +131,8 @@ jobs:
             transcribe/release/*.AppImage
 
   release:
-    if: startsWith(github.ref, 'refs/tags/transcribe-v')
-    needs: build
+    if: needs.plan.outputs.version != ''
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,8 +144,11 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" installers/* \
+          # Creates the tag at this commit if it was not pushed already.
+          gh release create "transcribe-v$VERSION" installers/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Transcribe ${GITHUB_REF_NAME#transcribe-v}" \
+            --target "$GITHUB_SHA" \
+            --title "Transcribe $VERSION" \
             --notes "Desktop app for transcribing guitar or piano recordings to tab and sheet music. Download the installer for your system below: .exe for Windows, .dmg for Mac (arm64 for Apple silicon, x64 for Intel), .AppImage for Linux. The transcription models are downloaded on first launch. See transcribe/README.md."
