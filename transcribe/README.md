@@ -211,8 +211,11 @@ version. A version that was already released is refused. To build without
 releasing, run the workflow by hand with the version left empty; the
 installers are attached to the run.
 
-If the Mac build is cancelled with "The job was not acquired by Runner",
-GitHub had no free Mac machine: press "Re-run failed jobs" on the run.
+The release does not wait for the Mac build. GitHub often has no free Mac
+machine and cancels it with "The job was not acquired by Runner"; the run
+then shows as failed, but Windows and Linux are released anyway. Press
+"Re-run failed jobs" on that run to build the Mac installers and add them to
+the same release. Until then, Mac users are not offered the update.
 
 ### Signing the Mac app
 
