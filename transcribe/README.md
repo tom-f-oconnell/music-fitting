@@ -352,11 +352,18 @@ COOP and COEP headers; a plain static server gives one thread.
    chord: one voice per staff.
 7. **Guitar fingering** (`src/guitar.js`). A Viterbi search over every
    playable string/fret assignment, scoring hand stretch, high positions and
-   movement between chords. Standard tuning.
+   movement between chords, for the tuning and capo chosen on the page. With
+   Tuning on Auto, a lowered tuning is picked only when notes below the low E
+   string are found: drop D for a low D, half step down for a low E♭, drop C
+   below that. Tunings that share a bottom string cannot be told apart, and a
+   capo is not detected, so set those by hand. Tab frets count from the capo.
+   **Piano hands** (`src/piano.js`). The same kind of search divides the notes
+   between the hands: each hand is kept within a tenth, counting notes it is
+   still holding, and a note goes to the hand that is nearer.
 8. **Key** (`src/key.js`). Krumhansl-Kessler key profiles, used for the key
    signature and to choose sharps or flats.
 9. **Notation** (`src/musicxml.js`). MusicXML with string and fret on each
-   guitar note, or a two-staff piano part split at middle C.
+   guitar note, or a two-staff piano part, one staff per hand.
    [alphaTab](https://alphatab.net) (MPL-2.0) renders it as notation and tab and
    plays it back. MusicXML and MIDI can be downloaded.
 
@@ -370,8 +377,15 @@ COOP and COEP headers; a plain static server gives one thread.
   recordings, and a song with two guitars comes out as one part.
 - One voice per staff: a bass note held under a moving melody is cut short.
 - 3/4 or 4/4 only, one metre for the whole piece, no swing or triplets.
-- Piano hands are split at a fixed pitch, and the sustain pedal is not read.
-- String and fret choices are not checked against real tabs.
+- The piano hand split is judged by reach and distance only. It was not
+  checked against real hand assignments, and the sustain pedal is not read.
+- String choices are often not the player's. On six GuitarSet recordings,
+  which record the string of every note, between 19% and 54% of notes were
+  put on the string the player used. The search prefers open strings and low
+  positions, and those players mostly played higher up the neck. The notes
+  are still right; only where they sit on the neck differs.
+- A capo cannot be detected from the notes: judged by ease of fingering, a
+  capo "fitted" five of those six recordings, none of which used one.
 - WebGPU is not tried; the dedicated models run on WebAssembly only.
 - Tested in headless Chromium only.
 
