@@ -1,7 +1,26 @@
 // Assign each note to a string and fret, choosing the fingering that is
-// easiest to play across the whole piece (a Viterbi search over fingerings).
+// easiest to play across the whole piece (a Viterbi search over fingerings),
+// for a chosen tuning and capo.
 
 export const STANDARD_TUNING = [64, 59, 55, 50, 45, 40]; // strings 1..6, high E to low E
+
+/** Tunings on offer, most common first. Pitches are strings 1..6. */
+export const TUNINGS = [
+  { id: "standard", label: "Standard (E A D G B E)", pitches: STANDARD_TUNING },
+  { id: "dropD", label: "Drop D (D A D G B E)", pitches: [64, 59, 55, 50, 45, 38] },
+  { id: "halfDown", label: "Half step down (E♭ A♭ D♭ G♭ B♭ E♭)", pitches: [63, 58, 54, 49, 44, 39] },
+  { id: "fullDown", label: "Whole step down (D G C F A D)", pitches: [62, 57, 53, 48, 43, 38] },
+  { id: "doubleDropD", label: "Double drop D (D A D G B D)", pitches: [62, 59, 55, 50, 45, 38] },
+  { id: "dadgad", label: "DADGAD", pitches: [62, 57, 55, 50, 45, 38] },
+  { id: "openG", label: "Open G (D G D G B D)", pitches: [62, 59, 55, 50, 43, 38] },
+  { id: "openD", label: "Open D (D A D F♯ A D)", pitches: [62, 57, 54, 50, 45, 38] },
+  { id: "dropC", label: "Drop C (C G C F A D)", pitches: [62, 57, 53, 48, 43, 36] },
+];
+export const MAX_CAPO = 9;
+/** The lowest pitch any tuning on offer can play. */
+export const LOWEST_PITCH = Math.min(...TUNINGS.flatMap((t) => t.pitches));
+
+export const tuningById = (id) => TUNINGS.find((t) => t.id === id) ?? TUNINGS[0];
 
 function candidates(pitches, tuning, maxFret) {
   const out = [];
@@ -51,15 +70,25 @@ export function fitToGuitar(pitches, tuning = STANDARD_TUNING, maxFret = 20) {
 
 /**
  * chords: [[pitch, ...], ...] in time order.
- * Returns, for each chord, [{pitch, string, fret}].
+ * tuning: the open strings without a capo; capo: the fret it is on (0 = none).
+ * Frets are counted from the capo, as tab is written.
+ * Returns {fingering: for each chord [{pitch, string, fret}], cost: of the
+ * whole path, lost: notes that had to be moved an octave or left out}.
  */
-export function assignFingering(chords, { tuning = STANDARD_TUNING, maxFret = 20, moveWeight = 0.4, beam = 40 } = {}) {
+export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFret = 20, moveWeight = 0.4, beam = 40 } = {}) {
+  const open = tuning.map((p) => p + capo);
+  const top = maxFret - capo;
+  const low = Math.min(...open), high = Math.max(...open) + top;
+  let lost = 0;
   let states = [{ cost: 0, centre: null, prev: null }];
   for (const raw of chords) {
-    let ps = fitToGuitar(raw, tuning, maxFret);
-    let cands = candidates(ps, tuning, maxFret);
+    const wanted = new Set(raw);
+    lost += [...wanted].filter((p) => p < low || p > high).length;
+    let ps = fitToGuitar(raw, open, top);
+    let cands = candidates(ps, open, top);
     // If no assignment exists (e.g. two notes only playable on one string), drop notes until one does.
-    while (!cands.length && ps.length > 1) { ps = ps.slice(1); cands = candidates(ps, tuning, maxFret); }
+    while (!cands.length && ps.length > 1) { ps = ps.slice(1); cands = candidates(ps, open, top); }
+    lost += Math.max(0, [...wanted].filter((p) => p >= low && p <= high).length - (cands.length ? ps.length : 0));
     const next = [];
     for (const f of cands) {
       const sc = shapeCost(f), c = centre(f);
@@ -77,8 +106,43 @@ export function assignFingering(chords, { tuning = STANDARD_TUNING, maxFret = 20
   }
   // Backtrace.
   const out = [];
+  const cost = states[0].cost;
   let s = states[0];
   while (s && s.prev) { out.push(s.f); s = s.prev; }
   out.reverse();
-  return out.map((f) => f.sort((a, b) => a.string - b.string));
+  return { fingering: out.map((f) => f.sort((a, b) => a.string - b.string)), cost, lost };
+}
+
+/** As fingerPiece, returning only the fingering. */
+export function assignFingering(chords, opts = {}) {
+  return fingerPiece(chords, opts).fingering;
+}
+
+/**
+ * Guess the tuning from the notes: only from notes below standard tuning's
+ * low E, which is the one clue that does not depend on how the player chose
+ * to finger the piece. pitches: every note's MIDI pitch.
+ * Returns the id of the most common tuning whose bottom string is just low
+ * enough for the lowest note that is played more than in passing, or
+ * "standard". Tunings that share a bottom string cannot be told apart this way.
+ *
+ * A capo is not guessed. Judged by ease of fingering, a capo "fitted" five of
+ * six GuitarSet recordings that were played without one, so it is left to
+ * the player to set.
+ */
+export function suggestTuning(pitches) {
+  const E = STANDARD_TUNING[5];
+  const below = pitches.filter((p) => p < E && p >= LOWEST_PITCH);
+  // A few stray low notes are more likely detection errors than a low string.
+  if (below.length < Math.max(3, 0.01 * pitches.length)) return "standard";
+  const counts = new Map();
+  for (const p of below) counts.set(p, (counts.get(p) ?? 0) + 1);
+  const solid = [...counts].filter(([, n]) => n >= 2).map(([p]) => p);
+  if (!solid.length) return "standard";
+  const lowest = Math.min(...solid);
+  // The tuning that lowers the bottom string no further than needed; of
+  // those, the most common.
+  const reach = TUNINGS.filter((t) => Math.min(...t.pitches) <= lowest);
+  const least = Math.max(...reach.map((t) => Math.min(...t.pitches)));
+  return reach.find((t) => Math.min(...t.pitches) === least).id;
 }

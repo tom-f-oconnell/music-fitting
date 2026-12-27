@@ -1,29 +1,42 @@
 // From model output (notes in seconds plus the onset activations) to MusicXML.
 
 import { onsetEnvelope, trackBeats, quantize, toChords } from "./rhythm.js";
-import { assignFingering, STANDARD_TUNING } from "./guitar.js";
+import { assignFingering, suggestTuning, tuningById, LOWEST_PITCH } from "./guitar.js";
+import { splitHands } from "./piano.js";
 import { estimateKey } from "./key.js";
 import { toMusicXml } from "./musicxml.js";
 import { mergeSplitNotes, dropOvertones } from "./cleanup.js";
 import { metre } from "./beatthis.js";
 
 export const INSTRUMENTS = {
-  guitar: { minPitch: 40, maxPitch: 88 },
+  guitar: { minPitch: LOWEST_PITCH, maxPitch: 88 },
   piano: { minPitch: 21, maxPitch: 108 },
 };
 
 /**
  * notes: [{start, end, pitch, velocity}] (seconds)
  * onsets: per-frame onset activations from the model, at `fps` frames/s
- * opts: {instrument, bpm (null = detect), title, splitPitch (piano), subdiv,
+ * opts: {instrument, bpm (null = detect), title, subdiv,
+ *        tuning (guitar: a tuning id, or null to guess it from the notes),
+ *        capo (guitar: the fret the capo is on, 0 = none),
  *        frameToTime (the model's own frame-to-seconds mapping),
  *        beatInfo ({beats, downbeats} in seconds from the beat tracker; without
  *        it, or when bpm is given, beats come from the onset activations)}
  */
 export function notesToScore(notes, onsets, fps, opts = {}) {
-  const { instrument = "guitar", bpm = null, title = "Transcription", splitPitch = 60, subdiv = 4, frameToTime, cleanup = true, beatInfo = null } = opts;
+  const { instrument = "guitar", bpm = null, title = "Transcription", subdiv = 4, tuning = null, capo = 0, frameToTime, cleanup = true, beatInfo = null } = opts;
   const range = INSTRUMENTS[instrument];
   notes = notes.filter((n) => n.pitch >= range.minPitch && n.pitch <= range.maxPitch);
+  let setup = null;
+  if (instrument === "guitar") {
+    // Settle the tuning before anything else, so that notes the guitar
+    // cannot play (below its lowest open string) are left out as stray.
+    const id = tuning ?? suggestTuning(notes.map((n) => n.pitch));
+    const open = tuningById(id).pitches;
+    setup = { tuning: tuningById(id).id, guessed: tuning == null, capo, open };
+    const lowest = Math.min(...open) + capo;
+    notes = notes.filter((n) => n.pitch >= lowest);
+  }
   if (cleanup) notes = dropOvertones(mergeSplitNotes(notes));
   let beats, tempo, bar = {}, beatSource;
   if (beatInfo && beatInfo.beats.length >= 4 && !bpm) {
@@ -43,20 +56,21 @@ export function notesToScore(notes, onsets, fps, opts = {}) {
   let staves;
   if (instrument === "guitar") {
     const chords = toChords(q);
-    const fingering = assignFingering(chords.map((c) => c.notes.map((n) => n.pitch)));
+    const fingering = assignFingering(chords.map((c) => c.notes.map((n) => n.pitch)), { tuning: setup.open, capo });
     chords.forEach((c, i) => { c.notes = fingering[i]; });
     staves = [{ chords: chords.filter((c) => c.notes.length), clef: "treble8vb" }];
   } else {
-    // Two hands: a fixed split point. Crude, but readable for simple pieces.
+    // Two hands, split by what each hand can reach.
+    const { right, left } = splitHands(q);
     staves = [
-      { chords: toChords(q.filter((n) => n.pitch >= splitPitch)), clef: "treble" },
-      { chords: toChords(q.filter((n) => n.pitch < splitPitch)), clef: "bass" },
+      { chords: toChords(right), clef: "treble" },
+      { chords: toChords(left), clef: "bass" },
     ];
   }
   const xml = toMusicXml(staves, {
     title, bpm: tempo, fifths: key.fifths, slotsPerBar,
     partName: instrument === "guitar" ? "Guitar" : "Piano",
-    tuning: instrument === "guitar" ? STANDARD_TUNING : null,
+    tuning: setup ? setup.open : null, capo: setup ? capo : 0,
   });
-  return { xml, bpm: tempo, beats, downbeats, beatSource, beatsPerBar, key, notes, quantized: q, staves };
+  return { xml, bpm: tempo, beats, downbeats, beatSource, beatsPerBar, key, notes, quantized: q, staves, setup };
 }

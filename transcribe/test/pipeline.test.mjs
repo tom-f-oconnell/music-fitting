@@ -89,3 +89,57 @@ test("cleanup merges a split note and drops an overtone", async () => {
   const kept = dropOvertones([{ start: 0, end: 1, pitch: 50, velocity: 0.8 }, { start: 0.01, end: 1, pitch: 62, velocity: 0.4 }]);
   assert.deepEqual(kept.map((n) => n.pitch), [50]);
 });
+
+test("a capo moves the tab frets down and leaves the pitches alone", async () => {
+  const { fingerPiece } = await import("../src/guitar.js");
+  // An open D chord shape, played with a capo on fret 2 (sounds E).
+  const { fingering, lost } = fingerPiece([[52, 59, 64, 68]], { capo: 2 });
+  assert.equal(lost, 0);
+  assert.deepEqual(fingering[0].map((n) => `${n.string}:${n.fret}`), ["1:2", "2:3", "3:2", "4:0"]);
+  assert.deepEqual(fingering[0].map((n) => n.pitch).sort((a, b) => a - b), [52, 59, 64, 68]);
+});
+
+test("drop D reaches the low D that standard tuning cannot", async () => {
+  const { fingerPiece, tuningById } = await import("../src/guitar.js");
+  const std = fingerPiece([[38, 45, 50]]);
+  assert.equal(std.lost, 1);
+  const drop = fingerPiece([[38, 45, 50]], { tuning: tuningById("dropD").pitches });
+  assert.equal(drop.lost, 0);
+  assert.deepEqual(drop.fingering[0].map((n) => `${n.string}:${n.fret}`), ["4:0", "5:0", "6:0"]);
+});
+
+test("the tuning is guessed only from solid low notes", async () => {
+  const { suggestTuning } = await import("../src/guitar.js");
+  const riff = Array.from({ length: 40 }, (_, i) => [40, 47, 52, 55, 59, 64][i % 6]);
+  assert.equal(suggestTuning(riff), "standard");
+  assert.equal(suggestTuning([...riff, 38]), "standard", "one stray low note is ignored");
+  assert.equal(suggestTuning([...riff, 38, 38, 38, 45]), "dropD");
+  assert.equal(suggestTuning([...riff, 39, 39, 39, 39]), "halfDown");
+  assert.equal(suggestTuning([...riff, 36, 36, 36, 38]), "dropC");
+  assert.equal(suggestTuning([]), "standard");
+});
+
+test("the score carries the chosen tuning and capo", () => {
+  const { notes, onsets } = fakePerformance(100);
+  const low = notes.map((n) => ({ ...n, pitch: n.pitch === 48 ? 38 : n.pitch }));
+  const res = notesToScore(low, onsets, FPS, { capo: 0 });
+  assert.equal(res.setup.tuning, "dropD");
+  assert.ok(res.setup.guessed);
+  assert.match(res.xml, /<staff-tuning line="1"><tuning-step>D<\/tuning-step><tuning-octave>2<\/tuning-octave>/);
+  assert.ok(res.notes.some((n) => n.pitch === 38));
+  const capo = notesToScore(notes, onsets, FPS, { tuning: "standard", capo: 3 });
+  assert.match(capo.xml, /<capo>3<\/capo>/);
+  assert.ok(!capo.setup.guessed);
+  // Standard tuning set by hand: the low D cannot be played and is left out.
+  const forced = notesToScore(low, onsets, FPS, { tuning: "standard" });
+  assert.ok(forced.notes.every((n) => n.pitch >= 40));
+});
+
+test("piano notes are divided between two staves", () => {
+  const { notes, onsets } = fakePerformance(100);
+  const res = notesToScore(notes, onsets, FPS, { instrument: "piano" });
+  assert.equal(res.staves.length, 2);
+  assert.equal(res.setup, null);
+  const count = res.staves.reduce((a, s) => a + s.chords.reduce((b, c) => b + c.notes.length, 0), 0);
+  assert.equal(count, res.quantized.length);
+});

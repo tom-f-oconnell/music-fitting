@@ -4,6 +4,7 @@
 import * as tf from "@tensorflow/tfjs";
 import { BasicPitch, outputToNotesPoly, addPitchBendsToNoteEvents, noteFramesToTime } from "@spotify/basic-pitch";
 import * as crnn from "./crnn.js";
+import { LOWEST_PITCH } from "./guitar.js";
 import * as beatthis from "./beatthis.js";
 import * as separate from "./separate.js";
 import { modelState, modelUrls } from "./modelstore.js";
@@ -95,7 +96,8 @@ function crnnModel({ id, label, file }) {
       return { ...out, backend: `ONNX Runtime wasm, ${o.env.wasm.numThreads} thread${o.env.wasm.numThreads > 1 ? "s" : ""}` };
     },
     decode(out, { onset, frame, instrument }) {
-      const [lo, hi] = instrument === "guitar" ? [40, 88] : [21, 108];
+      // Guitar: down to the lowest string of the lowered tunings on offer.
+      const [lo, hi] = instrument === "guitar" ? [LOWEST_PITCH, 88] : [21, 108];
       return crnn.decodeNotes(out, { onsetThreshold: onset, frameThreshold: frame })
         .filter((n) => n.pitch >= lo && n.pitch <= hi);
     },

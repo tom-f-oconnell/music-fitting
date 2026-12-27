@@ -4,6 +4,7 @@
 import { Midi } from "@tonejs/midi";
 import * as alphaTab from "./alphatab/alphaTab.mjs";
 import { notesToScore } from "./pipeline.js";
+import { TUNINGS, MAX_CAPO, tuningById } from "./guitar.js";
 import { MODELS, BEATS, SEPARATOR } from "./models.js";
 import { modelMB } from "./modelstore.js";
 import { renderPages, pagesToPdf, printPages } from "./print.js";
@@ -97,9 +98,15 @@ function render() {
   const res = notesToScore(notes, model.onsetRows(state.out), model.fps, {
     instrument: inst, bpm: bpmIn ? +bpmIn : null, title: state.name, frameToTime: model.frameToTime,
     cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
+    tuning: $("tuning").value === "auto" ? null : $("tuning").value, capo: +$("capo").value,
   });
   state.result = res;
-  $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}`;
+  let setup = "";
+  if (res.setup) {
+    const name = tuningById(res.setup.tuning).label.replace(/ \(.*/, "");
+    setup = ` · ${name} tuning${res.setup.guessed && res.setup.tuning !== "standard" ? " (guessed from the low notes)" : ""}${res.setup.capo ? `, capo ${res.setup.capo}` : ""}`;
+  }
+  $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}${setup}`;
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
   showStaves(score);
   api.renderScore(score, [0]);
@@ -214,10 +221,12 @@ function handleFile(file) {
   state.file = file;
   // Drop a file extension, but not the end of a title such as "Op. 9 No. 2".
   state.name = file.name.replace(/\.[A-Za-z0-9]{2,5}$/, "");
+  // Tuning and capo belong to one recording, so they start afresh with each.
+  $("tuning").value = "auto";
+  $("capo").value = "0";
   transcribe();
 }
 
-/** After a change of instrument, model or isolation: rerun only if the run would differ. */
 // ---- Settings that are remembered between visits ---------------------------
 // Kept in the browser's storage for this page, which the installed web app
 // and the desktop app also have.
@@ -257,8 +266,10 @@ function updateTabBox() {
   $("showTab").checked = !piano && wantTab;
   $("showTabLabel").classList.toggle("off", piano);
   $("showTabLabel").title = piano ? "Tab is only for guitar. Piano is always shown as sheet music." : "Show guitar tab under the notes.";
+  $("guitarRow").hidden = piano;
 }
 
+/** After a change of instrument, model or isolation: rerun only if the run would differ. */
 function modelMaybeChanged() {
   if (state.file && runKey() !== state.doneKey) transcribe();
   else if (!state.busy) render();
@@ -269,6 +280,8 @@ function showStaves(score) {
   for (const st of score.tracks[0].staves) {
     st.showStandardNotation = true;
     st.showTablature = $("instrument").value === "guitar" && wantTab;
+    // The MusicXML carries the capo, but alphaTab does not read it from there.
+    st.capo = state.result?.setup?.capo ?? 0;
   }
 }
 
@@ -345,6 +358,8 @@ function init() {
   window.transcribeState = state;
 
   registerServiceWorker();
+  for (const t of TUNINGS) $("tuning").add(new Option(t.label, t.id));
+  for (let c = 1; c <= MAX_CAPO; c++) $("capo").add(new Option(`Fret ${c}`, String(c)));
   const ready = listModels().then(restoreSettings);
   findLinkHelper();
   $("linkRow").addEventListener("submit", async (e) => { e.preventDefault(); await ready; handleLink($("link").value.trim()); });
@@ -357,7 +372,7 @@ function init() {
   $("instrument").addEventListener("change", updateTabBox);
   for (const id of ["instrument", "model", "isolate", "showTab", "cleanup"]) $(id).addEventListener("change", saveSettings);
   for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
-  for (const id of ["bpm", "onset", "frame", "showTab", "cleanup"]) $(id).addEventListener("change", render);
+  for (const id of ["bpm", "onset", "frame", "showTab", "cleanup", "tuning", "capo"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());
   $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.result.xml, "application/vnd.recordare.musicxml+xml"));

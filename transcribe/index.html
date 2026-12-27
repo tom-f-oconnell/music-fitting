@@ -40,6 +40,14 @@
     <label title="For a song with other instruments or singing. Slow: several times the length of the song."><input id="isolate" type="checkbox"> Full song: isolate the instrument first</label>
     <label id="showTabLabel"><input id="showTab" type="checkbox" checked> Show tab</label>
   </div>
+  <div class="row" id="guitarRow">
+    <label title="Auto picks a lowered tuning only when notes below the low E string are found. It cannot tell apart tunings that share a lowest string, so choose the tuning here if you know it.">Tuning
+      <select id="tuning"><option value="auto">Auto</option></select>
+    </label>
+    <label title="The fret the capo is on. Tab frets are counted from the capo. This is not detected, so set it if the player uses one.">Capo
+      <select id="capo"><option value="0">None</option></select>
+    </label>
+  </div>
   <p id="modelHint" class="hint"></p>
   <details>
     <summary>Note detection settings</summary>

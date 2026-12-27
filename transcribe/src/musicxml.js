@@ -93,9 +93,10 @@ function esc(s) {
 
 /**
  * staves: [{chords, clef: "treble"|"treble8vb"|"bass"}]
- * options: {title, bpm, fifths, slotsPerBar, partName, tuning (MIDI, string 1 first)}
+ * options: {title, bpm, fifths, slotsPerBar, partName, tuning (MIDI, string 1
+ *           first, without the capo), capo (fret; tab frets count from it)}
  */
-export function toMusicXml(staves, { title = "Transcription", bpm = 120, fifths = 0, slotsPerBar = 16, partName = "Guitar", tuning = null } = {}) {
+export function toMusicXml(staves, { title = "Transcription", bpm = 120, fifths = 0, slotsPerBar = 16, partName = "Guitar", tuning = null, capo = 0 } = {}) {
   const end = Math.max(1, ...staves.flatMap((s) => s.chords.map((c) => c.slot + c.dur)));
   const nBars = Math.ceil(end / slotsPerBar);
   const perStaff = staves.map((s) => toBars(s.chords, nBars, slotsPerBar));
@@ -112,7 +113,7 @@ export function toMusicXml(staves, { title = "Transcription", bpm = 120, fifths 
       const p = spell(m, 0);
       return `<staff-tuning line="${i + 1}"><tuning-step>${p.step}</tuning-step>${p.alter ? `<tuning-alter>${p.alter}</tuning-alter>` : ""}<tuning-octave>${p.octave}</tuning-octave></staff-tuning>`;
     }).join("");
-    tuningXml = `<staff-details><staff-lines>${tuning.length}</staff-lines>${lines}</staff-details>`;
+    tuningXml = `<staff-details><staff-lines>${tuning.length}</staff-lines>${lines}${capo ? `<capo>${capo}</capo>` : ""}</staff-details>`;
   }
   let measures = "";
   for (let b = 0; b < nBars; b++) {
