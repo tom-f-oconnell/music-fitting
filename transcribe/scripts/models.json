@@ -52,6 +52,17 @@
           "sha256": "a3f5050696cda4b2344d465123acb21ee699dad7d0634dba1d282497a04ac86a"
         }
       ]
+    },
+    "hands": {
+      "about": "MediaPipe Hand Landmarker (float16), Google. Apache-2.0. Only needed to follow the fretting hand in a video.",
+      "url": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1",
+      "files": [
+        {
+          "name": "hand_landmarker.task",
+          "bytes": 7819105,
+          "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+        }
+      ]
     }
   }
 }

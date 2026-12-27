@@ -357,6 +357,16 @@ COOP and COEP headers; a plain static server gives one thread.
    string are found: drop D for a low D, half step down for a low E♭, drop C
    below that. Tunings that share a bottom string cannot be told apart, and a
    capo is not detected, so set those by hand. Tab frets count from the capo.
+   **Hand position from video** (experimental; `src/handvideo.js`,
+   `src/handtrack.js`, `src/handpos.js`). With "Use the video to place the
+   hand on the neck" ticked and a video that shows the player's hands,
+   MediaPipe's hand tracker (Apache-2.0, an 8 MB model) looks at four frames a
+   second. The fretting hand's position along the neck is measured in pixels,
+   with the hand's own width as a ruler for the length of the strings. Where
+   the nut is cannot be seen, so it is found from the music: of the
+   placements the ruler allows, the one under which the notes are easiest to
+   finger is kept. Each chord then gets the fret the hand was at, and the
+   fingering search is charged for notes out of reach of it.
    **Piano hands** (`src/piano.js`). The same kind of search divides the notes
    between the hands: each hand is kept within a tenth, counting notes it is
    still holding, and a note goes to the hand that is nearer.
@@ -384,6 +394,16 @@ COOP and COEP headers; a plain static server gives one thread.
   put on the string the player used. The search prefers open strings and low
   positions, and those players mostly played higher up the neck. The notes
   are still right; only where they sit on the neck differs.
+- Hand position from video is an experiment. In a simulation from GuitarSet's
+  true positions (noise of about a fret, the hand's width off by up to 15%)
+  it raised the share of notes on the player's string from 39% to between
+  86% and 92%. On one real video, a classical guitarist filmed from the
+  front, the hand was followed at 66% of the notes and the positions it
+  gave agreed by eye with frames where the hand was near the nut, mid-neck
+  and by the body; there was no true tab to score against. It assumes a
+  steady camera, a neck roughly side-on, and a right-handed player when
+  neither hand travels much. It adds about half the video's length to the
+  run.
 - A capo cannot be detected from the notes: judged by ease of fingering, a
   capo "fitted" five of those six recordings, none of which used one.
 - WebGPU is not tried; the dedicated models run on WebAssembly only.

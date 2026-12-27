@@ -50,6 +50,18 @@ function shapeCost(f) {
   return c;
 }
 
+/**
+ * How badly a fingering fits a hand known to be at `at` (a fret, counted
+ * from the capo): the mean, over its notes, of the frets beyond a finger's
+ * reach either side. An open string costs a little, since with the hand
+ * placed the note is more likely fretted.
+ */
+function hintCost(f, at) {
+  let sum = 0;
+  for (const n of f) sum += n.fret === 0 ? 0.5 : Math.max(0, Math.abs(n.fret - at) - 1.5);
+  return sum / f.length;
+}
+
 function centre(f) {
   const fretted = f.filter((n) => n.fret > 0).map((n) => n.fret);
   return fretted.length ? fretted.reduce((a, b) => a + b, 0) / fretted.length : null;
@@ -72,16 +84,21 @@ export function fitToGuitar(pitches, tuning = STANDARD_TUNING, maxFret = 20) {
  * chords: [[pitch, ...], ...] in time order.
  * tuning: the open strings without a capo; capo: the fret it is on (0 = none).
  * Frets are counted from the capo, as tab is written.
+ * hints: for each chord, the fret the hand is at (counted from the nut, so
+ * not from the capo) when that is known, say from video, else null. A note
+ * is charged for each fret it lies beyond easy reach of that position.
  * Returns {fingering: for each chord [{pitch, string, fret}], cost: of the
  * whole path, lost: notes that had to be moved an octave or left out}.
  */
-export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFret = 20, moveWeight = 0.4, beam = 40 } = {}) {
+export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFret = 20, moveWeight = 0.4, beam = 40, hints = null, hintWeight = 1.5 } = {}) {
   const open = tuning.map((p) => p + capo);
   const top = maxFret - capo;
   const low = Math.min(...open), high = Math.max(...open) + top;
   let lost = 0;
   let states = [{ cost: 0, centre: null, prev: null }];
-  for (const raw of chords) {
+  for (let i = 0; i < chords.length; i++) {
+    const raw = chords[i];
+    const hint = hints?.[i] ?? null;
     const wanted = new Set(raw);
     lost += [...wanted].filter((p) => p < low || p > high).length;
     let ps = fitToGuitar(raw, open, top);
@@ -91,7 +108,9 @@ export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFre
     lost += Math.max(0, [...wanted].filter((p) => p >= low && p <= high).length - (cands.length ? ps.length : 0));
     const next = [];
     for (const f of cands) {
-      const sc = shapeCost(f), c = centre(f);
+      let sc = shapeCost(f);
+      const c = centre(f);
+      if (hint !== null && f.length) sc += hintWeight * hintCost(f, hint - capo);
       let best = null;
       for (const s of states) {
         const move = c === null || s.centre === null ? 0 : Math.abs(c - s.centre);
