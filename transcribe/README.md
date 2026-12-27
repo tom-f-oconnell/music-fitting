@@ -101,6 +101,25 @@ dropped file.
 - Use it for recordings you are allowed to download, such as your own
   uploads. Downloading other videos can be against YouTube's terms.
 
+### Opening a saved file
+
+A file that is already notes opens without transcribing: drop it where a
+recording goes.
+
+- **MusicXML** (`.musicxml`, `.xml`), including the one "Download MusicXML"
+  saves: shown exactly as written, with its tab, tuning and capo. Play, PDF
+  and Print work; the instrument, tuning, capo and tempo settings do not
+  apply. This is the format to keep if you want a transcription back as it was.
+- **MIDI** (`.mid`, `.midi`): its notes are laid out afresh as tab or sheet
+  music, as if they had just been detected, so the instrument, tuning, capo
+  and tempo settings all apply. A file written from notation keeps its own
+  bars. One played in by hand, which includes the app's own "Download MIDI",
+  has its beats estimated from the notes at the file's tempo, so bar lines
+  can differ from the original, and a MIDI file does not carry tuning, capo
+  or string choices. Drum tracks are left out and other tracks are merged.
+- **Guitar Pro** (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`) and compressed
+  MusicXML (`.mxl`) are handed to alphaTab's own readers and were not tested.
+
 ### Other commands
 
 ```sh
