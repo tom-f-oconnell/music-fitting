@@ -31,3 +31,6 @@ footer { margin-top: 2rem; font-size: .85rem; }
 }
 label.off { opacity: .5; cursor: not-allowed; }
 label.off input { cursor: not-allowed; }
+
+/* A caution about the result, such as a format that loses detail. */
+.note { margin: .4rem 0 0; padding: .45rem .7rem; border-left: 4px solid #c98a00; background: #fff7e0; color: #4a3800; }

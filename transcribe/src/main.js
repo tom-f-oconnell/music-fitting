@@ -144,7 +144,17 @@ function renderScoreFile() {
   $("results").hidden = false;
 }
 
+const MIDI_OPENED = "Laid out from a MIDI file, which is approximate: MIDI carries no bar lines, tuning, capo or string choices, so bars and tab can differ from the original. If you have the MusicXML of this piece, open that instead.";
+const MIDI_SAVED = "MIDI saved. It keeps the notes only: no bar lines, tuning, capo or tab, so opening it here again gives an approximate layout. To get this transcription back as it is, save MusicXML too.";
+
+/** Show or clear the caution under the buttons. */
+function formatNote(text) {
+  $("formatNote").textContent = text ?? "";
+  $("formatNote").hidden = !text;
+}
+
 function render() {
+  formatNote(state.midi && !state.score ? MIDI_OPENED : null);
   if (state.score) { renderScoreFile(); return; }
   if (!state.out) return;
   $("dlMidi").hidden = $("dlXml").hidden = $("copyXml").hidden = false;
@@ -501,7 +511,10 @@ function init() {
     catch { $("copyXml").textContent = "Copy failed"; }
     setTimeout(() => { $("copyXml").textContent = "Copy MusicXML"; }, 1500);
   });
-  $("dlMidi").addEventListener("click", () => download(`${state.name}.mid`, midiBytes(), "audio/midi"));
+  $("dlMidi").addEventListener("click", () => {
+    download(`${state.name}.mid`, midiBytes(), "audio/midi");
+    formatNote(MIDI_SAVED);
+  });
 }
 
 init();
