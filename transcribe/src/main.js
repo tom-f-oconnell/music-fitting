@@ -13,6 +13,7 @@ import { findHands } from "./handvideo.js";
 import { trackFromFrames } from "./handtrack.js";
 import { kindOf, isXmlText, capoIn, readMidi } from "./importfile.js";
 import { modelState } from "./modelstore.js";
+import { clipRange, formatTime } from "./clip.js";
 
 const $ = (id) => document.getElementById(id);
 // `out` is the model's raw output for `file`, kept so thresholds, tempo and
@@ -64,11 +65,22 @@ const isolating = () => $("isolate").checked && have.separator;
 /** What a finished run depends on besides the file: rerun when this changes. */
 /** What a finished run depended on: for a score or MIDI file only the file, so no setting reruns it. */
 const fileKey = () => (state.file && kindOf(state.file.name) !== "audio" ? "file" : runKey());
-const runKey = () => `${chosenModel().id}|${isolating() ? $("instrument").value : ""}`;
+const runKey = () => `${chosenModel().id}|${isolating() ? $("instrument").value : ""}|${trimKey()}`;
+
+/** The start and stop times as typed: the part of the recording to transcribe. */
+const trimKey = () => `${$("trimStart").value.trim()}-${$("trimEnd").value.trim()}`;
+
+/** The part of a decoded recording between two times, as a buffer of its own. */
+function slice(audio, start, end) {
+  const a = Math.round(start * audio.sampleRate), b = Math.min(audio.length, Math.round(end * audio.sampleRate));
+  const part = new AudioBuffer({ numberOfChannels: audio.numberOfChannels, length: b - a, sampleRate: audio.sampleRate });
+  for (let c = 0; c < audio.numberOfChannels; c++) part.copyToChannel(audio.getChannelData(c).subarray(a, b), c);
+  return part;
+}
 
 /** The instrument isolated from the mix, found once for each file and instrument. */
-async function isolate(file, audio, instrument) {
-  if (state.stem?.file === file && state.stem.instrument === instrument) return state.stem.audio;
+async function isolate(file, audio, instrument, trim) {
+  if (state.stem?.file === file && state.stem.instrument === instrument && state.stem.trim === trim) return state.stem.audio;
   status(`Isolating the ${instrument}…`, 0);
   const mix = await resample(audio, SEPARATOR.sampleRate, 2);
   const [left, right] = await SEPARATOR.run(mix, KEEP[instrument],
@@ -76,7 +88,7 @@ async function isolate(file, audio, instrument) {
   const stem = new AudioBuffer({ numberOfChannels: 2, length: left.length, sampleRate: SEPARATOR.sampleRate });
   stem.copyToChannel(left, 0);
   stem.copyToChannel(right, 1);
-  state.stem = { file, instrument, audio: stem };
+  state.stem = { file, instrument, trim, audio: stem };
   const player = $("stemAudio");
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(new Blob([wavBytes([left, right], SEPARATOR.sampleRate)], { type: "audio/wav" }));
@@ -153,6 +165,12 @@ function formatNote(text) {
   $("formatNote").hidden = !text;
 }
 
+/** The hand's track with its times counted from the start of the chosen part, as the notes are. */
+function handInClip() {
+  const track = state.hand.track, start = state.clip?.start ?? 0;
+  return track && start ? { ...track, samples: track.samples.map((p) => ({ ...p, t: p.t - start })) } : track;
+}
+
 function render() {
   formatNote(state.midi && !state.score ? MIDI_OPENED : null);
   if (state.score) { renderScoreFile(); return; }
@@ -167,7 +185,7 @@ function render() {
     instrument: inst, bpm: bpmIn ? +bpmIn : null, title: state.name, frameToTime: model.frameToTime,
     cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
     tuning: $("tuning").value === "auto" ? null : $("tuning").value, capo: +$("capo").value,
-    handTrack: usingVideo() && state.hand?.file === state.doneFile ? state.hand.track : null,
+    handTrack: usingVideo() && state.hand?.file === state.doneFile ? handInClip() : null,
   });
   state.result = res;
   let setup = "";
@@ -192,12 +210,14 @@ async function transcribe() {
   // A file or model chosen while another run is going is picked up when it ends.
   if (state.busy) { state.again = true; return; }
   state.busy = true;
-  const model = chosenModel(), file = state.file, key = runKey(), instrument = $("instrument").value;
+  const model = chosenModel(), file = state.file, key = runKey(), trim = trimKey(), instrument = $("instrument").value, isolated = isolating();
   try {
     status("Reading audio…");
-    const original = await decodeFile(file);
+    const whole = await decodeFile(file);
+    const clip = clipRange($("trimStart").value, $("trimEnd").value, whole.duration);
+    const original = clip.whole ? whole : slice(whole, clip.start, clip.end);
     const t0 = performance.now();
-    const source = isolating() ? await isolate(file, original, instrument) : original;
+    const source = isolated ? await isolate(file, original, instrument, trim) : original;
     $("stemRow").hidden = !isolating();
     const audio = await resample(source, model.sampleRate);
     status(`Finding notes in ${audio.duration.toFixed(1)} s of audio…`, 0);
@@ -206,7 +226,7 @@ async function transcribe() {
       (msg) => status(msg));
     // Beats depend only on the file, so they are found once for each file,
     // and from the whole mix, where drums and bass make them clearer.
-    let beatInfo = state.doneFile === file ? state.beatInfo : null;
+    let beatInfo = state.doneFile === file && state.doneTrim === trim ? state.beatInfo : null;
     if (!beatInfo && have.beats) {
       status("Finding beats…", 0);
       try {
@@ -221,9 +241,10 @@ async function transcribe() {
     if (usingVideo()) await followHand(file);
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
-    Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key, score: null, midi: null });
+    Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key, doneTrim: trim, clip, score: null, midi: null });
     render();
-    status(`Done in ${secs} s with ${model.label}${key.endsWith("|") ? "" : `, after isolating the ${instrument}`} (${out.backend}).`, 1);
+    const part = clip.whole ? "" : ` for ${formatTime(clip.start)} to ${formatTime(clip.end)} of the recording`;
+    status(`Done in ${secs} s${part} with ${model.label}${isolated ? `, after isolating the ${instrument}` : ""} (${out.backend}).`, 1);
   } catch (e) {
     console.error(e);
     status(`Failed: ${e.message || e}`);
@@ -299,12 +320,14 @@ function handleFile(file) {
   // Tuning and capo belong to one recording, so they start afresh with each.
   $("tuning").value = "auto";
   $("capo").value = "0";
+  $("trimStart").value = $("trimEnd").value = "";
   start();
 }
 
 /** Deal with the chosen file: transcribe a recording, or open a score or MIDI file. */
 function start() {
   const kind = kindOf(state.file.name);
+  $("trimStart").disabled = $("trimEnd").disabled = kind !== "audio"; // a score or MIDI file is opened whole
   if (kind === "audio") { transcribe(); return; }
   // A file chosen while a run is going is picked up when the run ends.
   if (state.busy) { state.again = true; return; }
@@ -392,8 +415,15 @@ function modelMaybeChanged() {
 }
 
 /** Which staves the score shows: standard notation, and tab for guitar if ticked. */
+const STEEL_GUITAR = 25; // General MIDI program: acoustic guitar (steel)
+
 function showStaves(score) {
-  for (const st of score.tracks[0].staves) {
+  const track = score.tracks[0];
+  // A transcription of a guitar plays back as one. A score file keeps its own
+  // sound, unless it is tab that names none (program 0, a piano).
+  const guitar = state.score ? track.playbackInfo.program === 0 && track.staves.some((st) => st.stringTuning?.tunings?.length > 0) : $("instrument").value === "guitar";
+  if (guitar) track.playbackInfo.program = STEEL_GUITAR;
+  for (const st of track.staves) {
     st.showStandardNotation = true;
     // A score file shows tab on the staves that have strings; a transcription, for guitar.
     st.showTablature = wantTab && (state.score ? st.stringTuning?.tunings?.length > 0 : $("instrument").value === "guitar");
@@ -474,6 +504,20 @@ function init() {
     player: { enablePlayer: true, soundFont: "./alphatab/soundfont/sonivox.sf3", scrollElement: $("scoreWrap") },
   });
   api.playerStateChanged.on((e) => { $("play").textContent = e.state === 1 ? "Pause" : "Play"; });
+  // Where playback is: a bar to drag, and the time beside it. The line and
+  // shading in the music itself are alphaTab's cursors, styled in style.css.
+  const seek = $("seek");
+  let dragging = false;
+  const showTime = (ms, endMs) => { $("time").textContent = `${formatTime(ms / 1000)} / ${formatTime(endMs / 1000)}`; };
+  api.playerPositionChanged.on((e) => {
+    seek.max = Math.max(1, Math.round(e.endTime));
+    seek.disabled = false;
+    if (dragging) return;
+    seek.value = Math.round(e.currentTime);
+    showTime(e.currentTime, e.endTime);
+  });
+  seek.addEventListener("input", () => { dragging = true; showTime(+seek.value, +seek.max); });
+  seek.addEventListener("change", () => { dragging = false; api.timePosition = +seek.value; });
   window.alphaTabApi = api; // these two are handy for debugging and tests
   window.transcribeState = state;
 
@@ -499,7 +543,7 @@ function init() {
     }
     render();
   });
-  for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
+  for (const id of ["instrument", "model", "isolate", "trimStart", "trimEnd"]) $(id).addEventListener("change", modelMaybeChanged);
   for (const id of ["bpm", "onset", "frame", "showTab", "cleanup", "tuning", "capo"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());

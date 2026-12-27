@@ -101,6 +101,18 @@ dropped file.
 - Use it for recordings you are allowed to download, such as your own
   uploads. Downloading other videos can be against YouTube's terms.
 
+### Part of a recording, and playback
+
+- **Start at / Stop at** transcribe only part of a recording. Type seconds, or
+  minutes:seconds such as `1:30`; leave either empty for the beginning or the
+  end. The sheet music then starts at the start time.
+- **Play** shows where it is in the music: a line at the note being played,
+  with its bar shaded, and the page scrolls along. The bar beside Play shows
+  the time and can be dragged to another place; clicking a note in the music
+  moves there too.
+- A guitar transcription plays back with a steel-string guitar sound, a piano
+  one with a piano.
+
 ### Opening a saved file
 
 A file that is already notes opens without transcribing: drop it where a
