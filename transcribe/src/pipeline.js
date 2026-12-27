@@ -3,6 +3,7 @@
 import { onsetEnvelope, trackBeats, quantize, toChords } from "./rhythm.js";
 import { assignFingering, suggestTuning, tuningById, LOWEST_PITCH } from "./guitar.js";
 import { splitHands } from "./piano.js";
+import { fretHints } from "./handpos.js";
 import { estimateKey } from "./key.js";
 import { toMusicXml } from "./musicxml.js";
 import { mergeSplitNotes, dropOvertones } from "./cleanup.js";
@@ -19,12 +20,14 @@ export const INSTRUMENTS = {
  * opts: {instrument, bpm (null = detect), title, subdiv,
  *        tuning (guitar: a tuning id, or null to guess it from the notes),
  *        capo (guitar: the fret the capo is on, 0 = none),
+ *        handTrack (guitar: the fretting hand's track from a video, as
+ *        trackFromFrames() in handtrack.js gives it, or null),
  *        frameToTime (the model's own frame-to-seconds mapping),
  *        beatInfo ({beats, downbeats} in seconds from the beat tracker; without
  *        it, or when bpm is given, beats come from the onset activations)}
  */
 export function notesToScore(notes, onsets, fps, opts = {}) {
-  const { instrument = "guitar", bpm = null, title = "Transcription", subdiv = 4, tuning = null, capo = 0, frameToTime, cleanup = true, beatInfo = null } = opts;
+  const { instrument = "guitar", bpm = null, title = "Transcription", subdiv = 4, tuning = null, capo = 0, handTrack = null, frameToTime, cleanup = true, beatInfo = null } = opts;
   const range = INSTRUMENTS[instrument];
   notes = notes.filter((n) => n.pitch >= range.minPitch && n.pitch <= range.maxPitch);
   let setup = null;
@@ -56,7 +59,12 @@ export function notesToScore(notes, onsets, fps, opts = {}) {
   let staves;
   if (instrument === "guitar") {
     const chords = toChords(q);
-    const fingering = assignFingering(chords.map((c) => c.notes.map((n) => n.pitch)), { tuning: setup.open, capo });
+    const pitches = chords.map((c) => c.notes.map((n) => n.pitch));
+    // With the hand followed in a video, tell the search where on the neck it was.
+    for (const c of chords) c.time = Math.min(...c.notes.map((n) => n.start));
+    const seen = handTrack && fretHints(handTrack, pitches, chords.map((c) => c.time), { tuning: setup.open, capo });
+    setup.hand = seen ? { ...seen, hands: handTrack.hands } : null;
+    const fingering = assignFingering(pitches, { tuning: setup.open, capo, hints: seen ? seen.hints : null });
     chords.forEach((c, i) => { c.notes = fingering[i]; });
     staves = [{ chords: chords.filter((c) => c.notes.length), clef: "treble8vb" }];
   } else {

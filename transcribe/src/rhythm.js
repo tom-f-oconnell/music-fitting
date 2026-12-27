@@ -100,7 +100,7 @@ export function quantize(notes, beats, { subdiv = 4, beatsPerBar = 4, downbeat =
   const q = notes.map((n) => {
     const s = Math.round(timeToBeat(n.start, beats) * subdiv);
     const e = Math.round(timeToBeat(n.end, beats) * subdiv);
-    return { slot: s, dur: Math.max(1, e - s), pitch: n.pitch, velocity: n.velocity ?? 0.8 };
+    return { slot: s, dur: Math.max(1, e - s), pitch: n.pitch, velocity: n.velocity ?? 0.8, start: n.start };
   });
   if (!q.length) return { notes: q, slotsPerBar: subdiv * beatsPerBar, downbeat: downbeat ?? 0 };
   const slotsPerBar = subdiv * beatsPerBar;

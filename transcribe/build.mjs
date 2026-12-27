@@ -31,6 +31,10 @@ cpSync(`${at}/soundfont/sonivox.sf3`, `${out}/alphatab/soundfont/sonivox.sf3`);
 cpSync(`${at}/soundfont/LICENSE`, `${out}/alphatab/soundfont/LICENSE`);
 
 // ONNX Runtime, also as its own module, with its WebAssembly build beside it.
+// MediaPipe's hand tracker loads its WebAssembly from a folder beside the page.
+mkdirSync(`${out}/mediapipe`, { recursive: true });
+for (const f of ["vision_wasm_internal.js", "vision_wasm_internal.wasm"]) cpSync(`node_modules/@mediapipe/tasks-vision/wasm/${f}`, `${out}/mediapipe/${f}`);
+
 const ort = "node_modules/onnxruntime-web/dist";
 for (const f of ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]) cpSync(`${ort}/${f}`, `${out}/ort/${f}`);
 
@@ -40,7 +44,7 @@ cpSync("web/icons", `${out}/icons`, { recursive: true });
 
 // The guitar and piano models, if `npm run models` has fetched them.
 if (existsSync("models")) {
-  for (const f of readdirSync("models").filter((f) => /\.onnx(\.data)?$/.test(f))) {
+  for (const f of readdirSync("models").filter((f) => /\.(onnx(\.data)?|task)$/.test(f))) {
     const to = `${out}/models/${f}`;
     if (!existsSync(to) || statSync(to).size !== statSync(`models/${f}`).size) cpSync(`models/${f}`, to);
   }

@@ -8,7 +8,7 @@ import spec from "../scripts/models.json";
 
 const DESKTOP = /\bElectron\//.test(navigator.userAgent); // the desktop app manages its own models
 const CACHE = "transcribe-models-v1";
-const NAMES = { guitar: "guitar model", piano: "piano model", beats: "beat tracker", separator: "instrument isolation model" };
+const NAMES = { guitar: "guitar model", piano: "piano model", beats: "beat tracker", separator: "instrument isolation model", hands: "hand tracker" };
 const blobUrls = new Map(); // file name -> object URL of the stored copy
 
 const localUrl = (name) => new URL(`./models/${name}`, document.baseURI).href;

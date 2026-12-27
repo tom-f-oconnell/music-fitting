@@ -9,6 +9,9 @@ import { MODELS, BEATS, SEPARATOR } from "./models.js";
 import { modelMB } from "./modelstore.js";
 import { renderPages, pagesToPdf, printPages } from "./print.js";
 import { wavBytes, KEEP } from "./separate.js";
+import { findHands } from "./handvideo.js";
+import { trackFromFrames } from "./handtrack.js";
+import { modelState } from "./modelstore.js";
 
 const $ = (id) => document.getElementById(id);
 // `out` is the model's raw output for `file`, kept so thresholds, tempo and
@@ -17,6 +20,7 @@ const state = {
   file: null, doneFile: null, doneKey: null, name: "", model: null, out: null, beatInfo: null, result: null, busy: false, again: false,
   decoded: null, // {file, audio}: the file as decoded, at its own sample rate
   stem: null, // {file, instrument, audio}: the isolated instrument, 44.1 kHz stereo
+  hand: null, // {file, track, note}: the fretting hand followed through the file's video
 };
 const have = {}; // model id -> downloaded?
 let api = null;
@@ -75,6 +79,27 @@ async function isolate(file, audio, instrument) {
   return stem;
 }
 
+const usingVideo = () => $("instrument").value === "guitar" && $("useVideo").checked && !$("useVideo").disabled;
+
+/** Follow the fretting hand through the file's video, once for each file. Never fails the run. */
+async function followHand(file) {
+  if (state.hand?.file === file) return;
+  let track = null, note;
+  try {
+    status("Looking for hands in the video…", 0);
+    const frames = await findHands(file, (p) => status(`Looking for hands in the video… ${Math.round(p * 100)}%`, p), (msg) => status(msg));
+    if (!frames) note = "this file has no video";
+    else {
+      track = trackFromFrames(frames);
+      if (!track) note = "the hands were not seen clearly enough in the video";
+    }
+  } catch (e) {
+    console.warn("Hand tracking failed:", e);
+    note = "the video could not be read for hand tracking";
+  }
+  state.hand = { file, track, note };
+}
+
 /** The model to use: the one picked, or on "auto" the instrument's own if downloaded. */
 function chosenModel() {
   const pick = $("model").value, inst = $("instrument").value;
@@ -99,12 +124,18 @@ function render() {
     instrument: inst, bpm: bpmIn ? +bpmIn : null, title: state.name, frameToTime: model.frameToTime,
     cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
     tuning: $("tuning").value === "auto" ? null : $("tuning").value, capo: +$("capo").value,
+    handTrack: usingVideo() && state.hand?.file === state.doneFile ? state.hand.track : null,
   });
   state.result = res;
   let setup = "";
   if (res.setup) {
     const name = tuningById(res.setup.tuning).label.replace(/ \(.*/, "");
     setup = ` · ${name} tuning${res.setup.guessed && res.setup.tuning !== "standard" ? " (guessed from the low notes)" : ""}${res.setup.capo ? `, capo ${res.setup.capo}` : ""}`;
+    if (usingVideo() && state.hand?.file === state.doneFile) {
+      setup += res.setup.hand
+        ? ` · hand followed in the video for ${Math.round(res.setup.hand.seen * 100)}% of the notes`
+        : ` · video not used: ${state.hand.note ?? "the hand was seen at too few of the notes"}`;
+    }
   }
   $("info").textContent = `${res.notes.length} notes · ${Math.round(res.bpm)} BPM (${{ set: "set", model: "beat tracker", onsets: "estimated from note onsets" }[res.beatSource]}) · ${res.beatsPerBar}/4 · key ${res.key.name}${setup}`;
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(res.xml), api.settings);
@@ -144,6 +175,7 @@ async function transcribe() {
         console.warn("Beat tracker unavailable:", e);
       }
     }
+    if (usingVideo()) await followHand(file);
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
     Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key });
@@ -242,6 +274,7 @@ function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       instrument: $("instrument").value, model: $("model").value,
       isolate: $("isolate").checked, showTab: wantTab, cleanup: $("cleanup").checked,
+      useVideo: $("useVideo").checked,
     }));
   } catch { /* storage is off or full: settings just are not remembered */ }
 }
@@ -256,6 +289,7 @@ function restoreSettings() {
   if (typeof saved.isolate === "boolean") $("isolate").checked = saved.isolate && !$("isolate").disabled;
   if (typeof saved.showTab === "boolean") wantTab = saved.showTab;
   if (typeof saved.cleanup === "boolean") $("cleanup").checked = saved.cleanup;
+  if (typeof saved.useVideo === "boolean") $("useVideo").checked = saved.useVideo && !$("useVideo").disabled;
   updateTabBox();
 }
 
@@ -331,6 +365,9 @@ async function listModels() {
   have.beats = await BEATS.available();
   have.separator = await SEPARATOR.available();
   $("isolate").disabled = !have.separator;
+  have.hands = await modelState("hands");
+  $("useVideo").disabled = !have.hands;
+  $("useVideoLabel").classList.toggle("off", !have.hands);
   const missing = ["guitar", "piano"].filter((id) => !have[id]);
   const hints = [missing.length
     ? `The ${missing.join(" and ")} model${missing.length > 1 ? "s are" : " is"} not downloaded, so Basic Pitch is used instead.`
@@ -370,7 +407,15 @@ function init() {
   drop.addEventListener("drop", async (e) => { e.preventDefault(); drop.classList.remove("over"); await ready; handleFile(e.dataTransfer.files[0]); });
   $("showTab").addEventListener("change", () => { wantTab = $("showTab").checked; });
   $("instrument").addEventListener("change", updateTabBox);
-  for (const id of ["instrument", "model", "isolate", "showTab", "cleanup"]) $(id).addEventListener("change", saveSettings);
+  for (const id of ["instrument", "model", "isolate", "showTab", "cleanup", "useVideo"]) $(id).addEventListener("change", saveSettings);
+  // Ticking the box for a file already transcribed only needs the hand followed, not the notes found again.
+  $("useVideo").addEventListener("change", async () => {
+    if (usingVideo() && state.doneFile && !state.busy) {
+      state.busy = true;
+      try { await followHand(state.doneFile); status("Done.", 1); } finally { state.busy = false; }
+    }
+    render();
+  });
   for (const id of ["instrument", "model", "isolate"]) $(id).addEventListener("change", modelMaybeChanged);
   for (const id of ["bpm", "onset", "frame", "showTab", "cleanup", "tuning", "capo"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
