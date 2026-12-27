@@ -31,3 +31,16 @@ footer { margin-top: 2rem; font-size: .85rem; }
 }
 label.off { opacity: .5; cursor: not-allowed; }
 label.off input { cursor: not-allowed; }
+
+/* A caution about the result, such as a format that loses detail. */
+.note { margin: .4rem 0 0; padding: .45rem .7rem; border-left: 4px solid #c98a00; background: #fff7e0; color: #4a3800; }
+
+/* Playback: a bar to drag with the time, and in the music a line at the
+   note being played with the bar it is in shaded. */
+#seek { flex: 1 1 16rem; max-width: 34rem; }
+#time { font-variant-numeric: tabular-nums; color: #444; min-width: 6.5em; }
+#play { min-width: 4.5em; }
+.at-cursor-bar { background: rgba(58, 123, 213, .13); }
+.at-cursor-beat { background: #2f6fd0; width: 3px; }
+.at-highlight * { fill: #1c56b0; stroke: #1c56b0; }
+.at-selection div { background: rgba(58, 123, 213, .12); }

@@ -38,7 +38,7 @@ export async function renderPages(alphaTab, xml, { prepare = () => {}, fontDirec
     player: { enablePlayer: false },
   });
   try {
-    const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(xml), api.settings);
+    const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(typeof xml === "string" ? new TextEncoder().encode(xml) : xml, api.settings);
     prepare(score);
     await new Promise((done, fail) => {
       const timer = setTimeout(() => fail(new Error("Laying out the pages took too long.")), 120000);

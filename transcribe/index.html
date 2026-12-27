@@ -16,19 +16,24 @@
 <body>
 <header>
   <h1>Transcribe guitar or piano</h1>
-  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. Everything runs on this device; nothing is uploaded.</p>
+  <p>Drop a recording of a guitar or piano, or a video of one. For a full song, tick the box to isolate the instrument first. A MusicXML, MIDI or Guitar Pro file opens as tab and sheet music without transcribing. Everything runs on this device; nothing is uploaded.</p>
 </header>
 
 <section class="controls">
   <label id="drop" class="drop">
-    <input id="file" type="file" accept="audio/*,video/*">
-    <span>Choose or drop an audio or video file</span>
+    <input id="file" type="file" accept="audio/*,video/*,.musicxml,.xml,.mxl,.mid,.midi,.gp,.gp3,.gp4,.gp5,.gpx">
+    <span>Choose or drop an audio or video file, or a saved MusicXML or MIDI file</span>
   </label>
   <form id="linkRow" class="row" hidden>
     <label for="link">or a YouTube link</label>
     <input id="link" type="url" placeholder="https://www.youtube.com/watch?v=…" size="42" autocomplete="off">
     <button id="linkGo" type="submit">Fetch audio</button>
   </form>
+  <div class="row" id="trimRow" title="To transcribe only part of a recording. Leave either empty for the beginning or the end. Times are seconds, or minutes:seconds such as 1:30. The sheet music then starts at the start time.">
+    <label>Start at <input id="trimStart" type="text" inputmode="decimal" placeholder="beginning" size="8" autocomplete="off"></label>
+    <label>Stop at <input id="trimEnd" type="text" inputmode="decimal" placeholder="end" size="8" autocomplete="off"></label>
+    <span class="hint">of the recording, such as 1:30</span>
+  </div>
   <div class="row">
     <label>Instrument
       <select id="instrument"><option value="guitar">Guitar (tab + sheet music)</option><option value="piano">Piano (sheet music)</option></select>
@@ -68,13 +73,18 @@
   </div>
   <div class="row">
     <button id="play">Play</button>
+    <input id="seek" type="range" min="0" max="1" value="0" step="1" disabled aria-label="Position in the playback">
+    <span id="time">0:00 / 0:00</span>
+  </div>
+  <div class="row">
     <button id="dlXml">Download MusicXML</button>
     <button id="dlPdf">Download PDF</button>
     <button id="print">Print</button>
-    <button id="dlMidi">Download MIDI</button>
+    <button id="dlMidi" title="MIDI keeps the notes only: no bar lines, tuning, capo or tab. To open a transcription here again as it is, save MusicXML.">Download MIDI</button>
     <button id="copyXml">Copy MusicXML</button>
     <span id="info"></span>
   </div>
+  <p id="formatNote" class="note" hidden></p>
 </section>
 <div id="scoreWrap"><div id="score"></div></div>
 
