@@ -184,8 +184,9 @@ function menu() {
 function open() {
   win = new BrowserWindow({ width: 1280, height: 900, title: "Transcribe", webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   win.on("page-title-updated", (e) => e.preventDefault());
-  // Links to other sites open in the normal browser, never in the app.
-  win.webContents.setWindowOpenHandler(({ url: to }) => { if (/^https?:/.test(to)) shell.openExternal(to); return { action: "deny" }; });
+  // Links to other sites open in the normal browser, never in the app, and
+  // a bug report's email in the mail program.
+  win.webContents.setWindowOpenHandler(({ url: to }) => { if (/^(https?|mailto):/.test(to)) shell.openExternal(to); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, to) => { if (!to.startsWith(url)) e.preventDefault(); });
   win.loadURL(url);
 }

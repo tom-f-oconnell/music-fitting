@@ -6,6 +6,7 @@ import * as esbuild from "esbuild";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 
 const out = "dist";
 // Clear everything but the big downloaded models, which are copied only when they change.
@@ -51,9 +52,24 @@ if (existsSync("models")) {
 }
 for (const f of readdirSync(`${out}/models`)) if (!existsSync(`models/${f}`)) rmSync(`${out}/models/${f}`);
 
+// What a bug report says about this build. The version is the one the
+// release workflow sets in package.json, which only the desktop app shows;
+// the commit and the nearest release tag identify any build.
+const git = (...args) => { try { return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null; } catch { return null; } };
+const BUILD = {
+  version: JSON.parse(readFileSync("package.json", "utf8")).version,
+  commit: process.env.GITHUB_SHA || git("rev-parse", "HEAD"),
+  describe: git("describe", "--tags", "--match", "transcribe-v*", "--always", "--dirty"),
+  built: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+  // Where the report button can offer email, for people without a GitHub
+  // account: set as the repository variable TRANSCRIBE_REPORT_EMAIL.
+  reportEmail: process.env.TRANSCRIBE_REPORT_EMAIL || "",
+};
+
 const serve = process.argv.includes("--serve");
 const opts = {
   entryPoints: ["src/main.js"], bundle: true, format: "esm", minify: true, sourcemap: serve,
+  define: { __BUILD__: JSON.stringify(BUILD) },
   outfile: `${out}/app.js`, external: ["./alphatab/alphaTab.mjs", "./ort/ort.wasm.min.mjs"], logLevel: "info",
 };
 

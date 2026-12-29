@@ -132,6 +132,24 @@ recording goes.
 - **Guitar Pro** (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`) and compressed
   MusicXML (`.mxl`) are handed to alphaTab's own readers and were not tested.
 
+### Reporting a problem
+
+"Report a problem", beside the status line, saves a zip and opens a new
+GitHub issue with the report filled in; drag the zip into the issue before
+submitting it. The zip holds `report.md` (the same text as the issue),
+`report.json`, and whichever of these are ticked: the MusicXML, the PDF, and
+the file that was opened (off by default for recordings, which can be large;
+GitHub takes attachments up to 25 MB). The report always names the file and
+the YouTube link it came from, the settings, the version or commit of the
+build, the browser and system, and the last warnings and errors in the
+console. Nothing is sent anywhere by the page itself.
+
+For people without a GitHub account, the dialog can also offer to email the
+report: set the repository variable `TRANSCRIBE_REPORT_EMAIL` (Settings,
+Secrets and variables, Actions, Variables) to the address, and the next
+GitHub Pages deploy and desktop release show a "Save zip and email it instead"
+button. Builds made without it leave that button out.
+
 ### Other commands
 
 ```sh
