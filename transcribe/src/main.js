@@ -314,13 +314,14 @@ async function handleLink(link) {
 
 function handleFile(file) {
   if (!file) return;
+  // Tuning and capo stay as chosen, whether that was before the file or
+  // after: they only decide the fingering. Start and stop times typed before
+  // the first file are kept too, but those of one recording are not carried
+  // over to the next.
+  if (state.file) $("trimStart").value = $("trimEnd").value = "";
   state.file = file;
   // Drop a file extension, but not the end of a title such as "Op. 9 No. 2".
   state.name = file.name.replace(/\.[A-Za-z0-9]{2,5}$/, "");
-  // Tuning and capo belong to one recording, so they start afresh with each.
-  $("tuning").value = "auto";
-  $("capo").value = "0";
-  $("trimStart").value = $("trimEnd").value = "";
   start();
 }
 
