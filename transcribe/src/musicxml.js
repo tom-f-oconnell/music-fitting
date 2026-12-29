@@ -56,12 +56,29 @@ function toBars(chords, nBars, slotsPerBar) {
   return bars;
 }
 
+/**
+ * A hammer-on, pull-off or slide between two notes, as MusicXML writes it: a
+ * start on the note it leaves and a stop on the note it reaches. A note split
+ * by ties leaves from its last piece and is reached at its first.
+ */
+function legatoXml(n, { tieStart, tieStop }) {
+  let technical = "", slide = "";
+  const add = (kind, type) => {
+    if (kind === "slide") slide += `<slide line-type="solid" number="1" type="${type}"/>`;
+    else if (kind) technical += kind === "hammer" ? `<hammer-on number="1" type="${type}">${type === "start" ? "H" : ""}</hammer-on>` : `<pull-off number="1" type="${type}">${type === "start" ? "P" : ""}</pull-off>`;
+  };
+  if (!tieStop) add(n.legatoFrom, "stop");
+  if (!tieStart) add(n.legato, "start");
+  return { technical, slide };
+}
+
 function noteXml(n, { chord, d, type, dotted, tieStart, tieStop, staff, voice, fifths }) {
   const p = spell(n.pitch, fifths);
   const ties = (tieStop ? '<tie type="stop"/>' : "") + (tieStart ? '<tie type="start"/>' : "");
   const tied = (tieStop ? '<tied type="stop"/>' : "") + (tieStart ? '<tied type="start"/>' : "");
-  const tech = n.string ? `<technical><string>${n.string}</string><fret>${n.fret}</fret></technical>` : "";
-  const notations = tied || tech ? `<notations>${tied}${tech}</notations>` : "";
+  const legato = legatoXml(n, { tieStart, tieStop });
+  const tech = n.string ? `<technical><string>${n.string}</string><fret>${n.fret}</fret>${legato.technical}</technical>` : "";
+  const notations = tied || tech ? `<notations>${tied}${legato.slide}${tech}</notations>` : "";
   return `<note>${chord ? "<chord/>" : ""}<pitch><step>${p.step}</step>${p.alter ? `<alter>${p.alter}</alter>` : ""}<octave>${p.octave}</octave></pitch>` +
     `<duration>${d}</duration>${ties}<voice>${voice}</voice><type>${type}</type>${dotted ? "<dot/>" : ""}<staff>${staff}</staff>${notations}</note>`;
 }

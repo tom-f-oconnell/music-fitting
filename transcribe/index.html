@@ -52,6 +52,7 @@
     <label title="The fret the capo is on. Tab frets are counted from the capo. This is not detected, so set it if the player uses one. It can be set before or after transcribing: it only changes the fingering, at once, and stays until you change it.">Capo
       <select id="capo"><option value="0">None</option></select>
     </label>
+    <label title="Experimental. Marks notes that start without being picked: a hammer-on or pull-off as an arc between the two notes, a slide as a line. Judged from how each note begins in the sound, so expect some to be missed and a few to be wrong."><input id="legato" type="checkbox" checked> Mark hammer-ons, pull-offs and slides (experimental)</label>
     <label id="useVideoLabel" title="Experimental. For a video that shows the guitarist's hands: follows the fretting hand to learn where on the neck each note was played, which decides the string and fret. Works best with a steady camera facing the guitar."><input id="useVideo" type="checkbox"> Use the video to place the hand on the neck (experimental)</label>
   </div>
   <p id="modelHint" class="hint"></p>

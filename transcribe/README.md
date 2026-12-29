@@ -408,6 +408,17 @@ COOP and COEP headers; a plain static server gives one thread.
    string are found: drop D for a low D, half step down for a low E♭, drop C
    below that. Tunings that share a bottom string cannot be told apart, and a
    capo is not detected, so set those by hand. Tab frets count from the capo.
+   **Hammer-ons, pull-offs and slides** (experimental; `src/legato.js`). A
+   note played alone, straight after another on the same string, is marked
+   when it starts without the burst of a picked note: an arc with H or P in
+   the tab, or a line for a slide when the pitch glides over three frets or
+   more. The fingering search is told about such notes so that it keeps them
+   on the string already sounding. On six GuitarSet clips, 21 of the 22 marks
+   it made on the true notes joined two notes that the player really had on
+   one string, and three chord-playing clips got 2 marks in 400 notes.
+   GuitarSet does not label techniques, so how many real ones are missed is
+   not known, and no slide has been confirmed on a real recording. Untick
+   "Mark hammer-ons, pull-offs and slides" to leave them out.
    **Hand position from video** (experimental; `src/handvideo.js`,
    `src/handtrack.js`, `src/handpos.js`). With "Use the video to place the
    hand on the neck" ticked and a video that shows the player's hands,

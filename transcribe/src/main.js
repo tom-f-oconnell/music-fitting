@@ -192,12 +192,16 @@ function render() {
     cleanup: model.cleanup && $("cleanup").checked, beatInfo: state.beatInfo,
     tuning: $("tuning").value === "auto" ? null : $("tuning").value, capo: +$("capo").value,
     handTrack: usingVideo() && state.hand?.file === state.doneFile ? handInClip() : null,
+    audio: $("legato").checked && !state.midi ? state.heard : null,
   });
   state.result = res;
   let setup = "";
   if (res.setup) {
     const name = tuningById(res.setup.tuning).label.replace(/ \(.*/, "");
     setup = ` · ${name} tuning${res.setup.guessed && res.setup.tuning !== "standard" ? " (guessed from the low notes)" : ""}${res.setup.capo ? `, capo ${res.setup.capo}` : ""}`;
+    const lg = res.setup.legato, count = (n, word) => (n ? [`${n} ${word}${n > 1 ? "s" : ""}`] : []);
+    const marks = lg ? [...count(lg.hammer, "hammer-on"), ...count(lg.pull, "pull-off"), ...count(lg.slide, "slide")] : [];
+    if (marks.length) setup += ` · ${marks.join(", ")}`;
     if (usingVideo() && state.hand?.file === state.doneFile) {
       setup += res.setup.hand
         ? ` · hand followed in the video for ${Math.round(res.setup.hand.seen * 100)}% of the notes`
@@ -247,6 +251,8 @@ async function transcribe() {
     if (usingVideo()) await followHand(file);
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (state.model !== model) setThresholds(model);
+    // The sound the notes were found in, kept to tell picked notes from hammered ones.
+    state.heard = { samples: audio.getChannelData(0), sampleRate: audio.sampleRate };
     Object.assign(state, { model, out, beatInfo, doneFile: file, doneKey: key, doneTrim: trim, clip, score: null, midi: null });
     render();
     const part = clip.whole ? "" : ` for ${formatTime(clip.start)} to ${formatTime(clip.end)} of the recording`;
@@ -387,7 +393,7 @@ function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       instrument: $("instrument").value, model: $("model").value,
       isolate: $("isolate").checked, showTab: wantTab, cleanup: $("cleanup").checked,
-      useVideo: $("useVideo").checked,
+      useVideo: $("useVideo").checked, legato: $("legato").checked,
     }));
   } catch { /* storage is off or full: settings just are not remembered */ }
 }
@@ -403,6 +409,7 @@ function restoreSettings() {
   if (typeof saved.showTab === "boolean") wantTab = saved.showTab;
   if (typeof saved.cleanup === "boolean") $("cleanup").checked = saved.cleanup;
   if (typeof saved.useVideo === "boolean") $("useVideo").checked = saved.useVideo && !$("useVideo").disabled;
+  if (typeof saved.legato === "boolean") $("legato").checked = saved.legato;
   updateTabBox();
 }
 
@@ -542,7 +549,7 @@ function init() {
   drop.addEventListener("drop", async (e) => { e.preventDefault(); drop.classList.remove("over"); await ready; handleFile(e.dataTransfer.files[0]); });
   $("showTab").addEventListener("change", () => { wantTab = $("showTab").checked; });
   $("instrument").addEventListener("change", updateTabBox);
-  for (const id of ["instrument", "model", "isolate", "showTab", "cleanup", "useVideo"]) $(id).addEventListener("change", saveSettings);
+  for (const id of ["instrument", "model", "isolate", "showTab", "cleanup", "useVideo", "legato"]) $(id).addEventListener("change", saveSettings);
   // Ticking the box for a file already transcribed only needs the hand followed, not the notes found again.
   $("useVideo").addEventListener("change", async () => {
     if (usingVideo() && state.doneFile && !state.busy) {
@@ -552,7 +559,7 @@ function init() {
     render();
   });
   for (const id of ["instrument", "model", "isolate", "trimStart", "trimEnd"]) $(id).addEventListener("change", modelMaybeChanged);
-  for (const id of ["bpm", "onset", "frame", "showTab", "cleanup", "tuning", "capo"]) $(id).addEventListener("change", render);
+  for (const id of ["bpm", "onset", "frame", "showTab", "cleanup", "tuning", "capo", "legato"]) $(id).addEventListener("change", render);
   for (const id of ["onset", "frame"]) $(id).addEventListener("input", () => { $(`${id}Val`).textContent = $(id).value; });
   $("play").addEventListener("click", () => api.playPause());
   $("dlXml").addEventListener("click", () => download(`${state.name}.musicxml`, state.score?.xml ?? state.result.xml, "application/vnd.recordare.musicxml+xml"));

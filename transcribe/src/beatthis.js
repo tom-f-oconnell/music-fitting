@@ -11,7 +11,7 @@ const N_FFT = 1024, HOP = 441, F_MIN = 30, F_MAX = 11000, LOG_MULTIPLIER = 1000;
 const CHUNK = 1500, BORDER = 6;
 
 /** In-place radix-2 FFT of real and imaginary arrays whose length is a power of two. */
-function fft(re, im) {
+export function fft(re, im) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;

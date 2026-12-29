@@ -1,6 +1,7 @@
 // From model output (notes in seconds plus the onset activations) to MusicXML.
 
 import { onsetEnvelope, trackBeats, quantize, toChords } from "./rhythm.js";
+import { markLegato, unpicked } from "./legato.js";
 import { assignFingering, suggestTuning, tuningById, LOWEST_PITCH } from "./guitar.js";
 import { splitHands } from "./piano.js";
 import { fretHints } from "./handpos.js";
@@ -20,6 +21,8 @@ export const INSTRUMENTS = {
  * opts: {instrument, bpm (null = detect), title, subdiv,
  *        tuning (guitar: a tuning id, or null to guess it from the notes),
  *        capo (guitar: the fret the capo is on, 0 = none),
+ *        audio (guitar: {samples, sampleRate}, the sound the notes were found
+ *        in, to mark hammer-ons, pull-offs and slides; without it none are marked),
  *        handTrack (guitar: the fretting hand's track from a video, as
  *        trackFromFrames() in handtrack.js gives it, or null),
  *        frameToTime (the model's own frame-to-seconds mapping),
@@ -27,7 +30,7 @@ export const INSTRUMENTS = {
  *        it, or when bpm is given, beats come from the onset activations)}
  */
 export function notesToScore(notes, onsets, fps, opts = {}) {
-  const { instrument = "guitar", bpm = null, title = "Transcription", subdiv = 4, tuning = null, capo = 0, handTrack = null, frameToTime, cleanup = true, beatInfo = null } = opts;
+  const { instrument = "guitar", bpm = null, title = "Transcription", subdiv = 4, tuning = null, capo = 0, handTrack = null, audio = null, frameToTime, cleanup = true, beatInfo = null } = opts;
   const range = INSTRUMENTS[instrument];
   notes = notes.filter((n) => n.pitch >= range.minPitch && n.pitch <= range.maxPitch);
   let setup = null;
@@ -64,9 +67,13 @@ export function notesToScore(notes, onsets, fps, opts = {}) {
     for (const c of chords) c.time = Math.min(...c.notes.map((n) => n.start));
     const seen = handTrack && fretHints(handTrack, pitches, chords.map((c) => c.time), { tuning: setup.open, capo });
     setup.hand = seen ? { ...seen, hands: handTrack.hands } : null;
-    const fingering = assignFingering(pitches, { tuning: setup.open, capo, hints: seen ? seen.hints : null });
+    // A note that starts without being picked belongs on the string already sounding.
+    const soft = audio ? unpicked(chords, audio) : null;
+    const fingering = assignFingering(pitches, { tuning: setup.open, capo, hints: seen ? seen.hints : null, unpicked: soft });
     chords.forEach((c, i) => { c.notes = fingering[i]; });
     staves = [{ chords: chords.filter((c) => c.notes.length), clef: "treble8vb" }];
+    // With the sound at hand, mark the notes that were not picked.
+    setup.legato = audio ? markLegato(staves[0].chords, audio) : null;
   } else {
     // Two hands, split by what each hand can reach.
     const { right, left } = splitHands(q);

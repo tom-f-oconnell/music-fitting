@@ -98,10 +98,13 @@ export function fitToGuitar(pitches, tuning = STANDARD_TUNING, maxFret = 20) {
  * hints: for each chord, the fret the hand is at (counted from the nut, so
  * not from the capo) when that is known, say from video, else null. A note
  * is charged for each fret it lies beyond easy reach of that position.
+ * unpicked: for each chord, whether it is a note that starts without being
+ * picked (see legato.js). Such a note is charged unless it is on a string
+ * that the chord before left sounding at another fret, up to five away.
  * Returns {fingering: for each chord [{pitch, string, fret}], cost: of the
  * whole path, lost: notes that had to be moved an octave or left out}.
  */
-export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFret = 20, moveWeight = 0.4, beam = 40, hints = null, hintWeight = 1.5 } = {}) {
+export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFret = 20, moveWeight = 0.4, beam = 40, hints = null, hintWeight = 1.5, unpicked = null, unpickedWeight = 1.5 } = {}) {
   const open = tuning.map((p) => p + capo);
   const top = maxFret - capo;
   const low = Math.min(...open), high = Math.max(...open) + top;
@@ -135,7 +138,9 @@ export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFre
           else if (at[0] > s.at[1]) { move = at[0] - s.at[1]; now = [at[0], at[0]]; }
           else now = [Math.max(at[0], s.at[0]), Math.min(at[1], s.at[1])];
         }
-        const cost = s.cost + sc + moveWeight * move;
+        let cost = s.cost + sc + moveWeight * move;
+        if (unpicked?.[i] && f.length === 1 && s.f
+          && !s.f.some((n) => n.string === f[0].string && n.fret !== f[0].fret && Math.abs(n.fret - f[0].fret) <= 5)) cost += unpickedWeight;
         if (!best || cost < best.cost) best = { cost, at: now, prev: s, f };
       }
       next.push(best);
