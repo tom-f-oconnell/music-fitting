@@ -62,9 +62,20 @@ function hintCost(f, at) {
   return sum / f.length;
 }
 
-function centre(f) {
+/** How many frets the hand covers without moving: one finger to a fret. */
+const HAND = 4;
+
+/**
+ * Where the hand (its first finger, as a fret) can be to play a fingering
+ * without stretching or moving: [lowest, highest] position, or null when
+ * every note is on an open string, which any position allows. A shape wider
+ * than the hand is played from its lowest fret.
+ */
+function positions(f) {
   const fretted = f.filter((n) => n.fret > 0).map((n) => n.fret);
-  return fretted.length ? fretted.reduce((a, b) => a + b, 0) / fretted.length : null;
+  if (!fretted.length) return null;
+  const lo = Math.min(...fretted), hi = Math.max(...fretted);
+  return [Math.min(lo, Math.max(1, hi - HAND + 1)), lo];
 }
 
 /** Bring pitches into the guitar's range and keep at most one note per string. */
@@ -95,7 +106,7 @@ export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFre
   const top = maxFret - capo;
   const low = Math.min(...open), high = Math.max(...open) + top;
   let lost = 0;
-  let states = [{ cost: 0, centre: null, prev: null }];
+  let states = [{ cost: 0, at: null, prev: null }];
   for (let i = 0; i < chords.length; i++) {
     const raw = chords[i];
     const hint = hints?.[i] ?? null;
@@ -109,19 +120,29 @@ export function fingerPiece(chords, { tuning = STANDARD_TUNING, capo = 0, maxFre
     const next = [];
     for (const f of cands) {
       let sc = shapeCost(f);
-      const c = centre(f);
+      const at = positions(f);
       if (hint !== null && f.length) sc += hintWeight * hintCost(f, hint - capo);
       let best = null;
       for (const s of states) {
-        const move = c === null || s.centre === null ? 0 : Math.abs(c - s.centre);
+        // The hand moves only as far as it must: notes within its reach
+        // where it already is cost nothing, so going back and forth between
+        // frets 1 and 3, say, is not charged as a move. Where it is exactly
+        // is left open (s.at is a range) until later notes pin it down.
+        let now = s.at, move = 0;
+        if (at !== null) {
+          if (s.at === null) now = at;
+          else if (at[1] < s.at[0]) { move = s.at[0] - at[1]; now = [at[1], at[1]]; }
+          else if (at[0] > s.at[1]) { move = at[0] - s.at[1]; now = [at[0], at[0]]; }
+          else now = [Math.max(at[0], s.at[0]), Math.min(at[1], s.at[1])];
+        }
         const cost = s.cost + sc + moveWeight * move;
-        if (!best || cost < best.cost) best = { cost, centre: c ?? s.centre, prev: s, f };
+        if (!best || cost < best.cost) best = { cost, at: now, prev: s, f };
       }
       next.push(best);
     }
     next.sort((a, b) => a.cost - b.cost);
     // A chord with no playable notes left becomes an empty fingering.
-    states = next.length ? next.slice(0, beam) : [{ cost: states[0].cost, centre: states[0].centre, prev: states[0], f: [] }];
+    states = next.length ? next.slice(0, beam) : [{ cost: states[0].cost, at: states[0].at, prev: states[0], f: [] }];
   }
   // Backtrace.
   const out = [];

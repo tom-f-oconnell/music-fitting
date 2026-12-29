@@ -401,7 +401,9 @@ COOP and COEP headers; a plain static server gives one thread.
    chord: one voice per staff.
 7. **Guitar fingering** (`src/guitar.js`). A Viterbi search over every
    playable string/fret assignment, scoring hand stretch, high positions and
-   movement between chords, for the tuning and capo chosen on the page. With
+   movement between chords, for the tuning and capo chosen on the page. The hand
+   is taken to cover four frets where it is, so only notes outside that reach
+   count as a move. With
    Tuning on Auto, a lowered tuning is picked only when notes below the low E
    string are found: drop D for a low D, half step down for a low E♭, drop C
    below that. Tunings that share a bottom string cannot be told apart, and a

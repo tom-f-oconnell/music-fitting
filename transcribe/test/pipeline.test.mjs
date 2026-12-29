@@ -143,3 +143,16 @@ test("piano notes are divided between two staves", () => {
   const count = res.staves.reduce((a, s) => a + s.chords.reduce((b, c) => b + c.notes.length, 0), 0);
   assert.equal(count, res.quantized.length);
 });
+
+test("notes within one hand position are not moved up the neck (issue 12)", () => {
+  // The opening of a fingerstyle piece played with a capo on fret 4, in first
+  // position: frets 1 and 3 alternate with open strings. Going between frets
+  // 1 and 3 needs no move of the hand, so nothing belongs at fret 5.
+  const bars = [[52], [64, 59], [68, 64], [52], [64, 59], [68, 64], [52], [59],
+    [64], [66], [68, 52], [64], [71, 59], [64], [68], [66, 51], [71, 59], [66]];
+  const got = assignFingering(bars, { capo: 4 });
+  assert.ok(got.flat().every((n) => n.fret <= 3), JSON.stringify(got.map((c) => c.map((n) => `${n.string}:${n.fret}`))));
+  // E4 on the B string at fret 1, B4 on the top string at fret 3, B3 on the open G string
+  assert.deepEqual(got[11].map((n) => [n.string, n.fret]), [[2, 1]]);
+  assert.deepEqual(got[12].map((n) => [n.string, n.fret]), [[1, 3], [3, 0]]);
+});
