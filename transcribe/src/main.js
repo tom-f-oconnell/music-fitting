@@ -14,6 +14,11 @@ import { trackFromFrames } from "./handtrack.js";
 import { kindOf, isXmlText, capoIn, readMidi } from "./importfile.js";
 import { modelState } from "./modelstore.js";
 import { clipRange, formatTime } from "./clip.js";
+import { captureConsole, recentLog, cleanYoutubeLink, formatBytes, issueUrl, mailtoUrl, reportText, reportZip, zipName, GITHUB_ATTACH_LIMIT } from "./report.js";
+
+captureConsole();
+/* global __BUILD__ */
+const BUILD = typeof __BUILD__ === "undefined" ? {} : __BUILD__;
 
 const $ = (id) => document.getElementById(id);
 // `out` is the model's raw output for `file`, kept so thresholds, tempo and
@@ -25,6 +30,7 @@ const state = {
   hand: null, // {file, track, note}: the fretting hand followed through the file's video
   score: null, // {bytes, xml, capo}: a score file opened as written, in place of a transcription
   midi: null, // what readMidi() gave for the MIDI file that is open
+  link: null, // the YouTube link the file came from, if it did
 };
 const have = {}; // model id -> downloaded?
 let api = null;
@@ -304,7 +310,7 @@ async function handleLink(link) {
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `The server answered ${res.status}.`);
     const title = decodeURIComponent(res.headers.get("x-title") || "audio");
     const blob = await res.blob();
-    handleFile(new File([blob], title, { type: blob.type }));
+    handleFile(new File([blob], title, { type: blob.type }), cleanYoutubeLink(link) ?? link);
   } catch (e) {
     status(`Failed: ${e.message || e}`);
   } finally {
@@ -312,9 +318,10 @@ async function handleLink(link) {
   }
 }
 
-function handleFile(file) {
+function handleFile(file, link = null) {
   if (!file) return;
   state.file = file;
+  state.link = link;
   // Drop a file extension, but not the end of a title such as "Op. 9 No. 2".
   state.name = file.name.replace(/\.[A-Za-z0-9]{2,5}$/, "");
   // Tuning and capo belong to one recording, so they start afresh with each.
@@ -561,4 +568,178 @@ function init() {
   });
 }
 
+// ---- Bug reports -------------------------------------------------------------
+
+/** The settings as shown on the page, by the names a person sees. */
+function settingsNow() {
+  const text = (id) => $(id).selectedOptions?.[0]?.textContent ?? $(id).value;
+  const guitar = $("instrument").value === "guitar";
+  return {
+    Instrument: text("instrument"),
+    "Note model": text("model"),
+    Tempo: $("bpm").value.trim() ? `${$("bpm").value} BPM` : "auto",
+    "Isolate the instrument": $("isolate").checked,
+    ...(guitar ? { "Show tab": $("showTab").checked, Tuning: text("tuning"), Capo: text("capo"), "Use the video": $("useVideo").checked } : {}),
+    "Onset threshold": $("onset").value,
+    "Note threshold": $("frame").value,
+    "Merge split notes": $("cleanup").checked,
+    "Start at": $("trimStart").value.trim() || "beginning",
+    "Stop at": $("trimEnd").value.trim() || "end",
+    "Models available": Object.entries(have).map(([k, v]) => `${k} ${v === "remote" ? "(downloads on use)" : v ? "yes" : "no"}`).join(", "),
+  };
+}
+
+async function systemNow() {
+  const nav = navigator, standalone = matchMedia("(display-mode: standalone)").matches;
+  const where = DESKTOP ? "desktop app" : standalone ? "installed web app" : ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? "local server (npm run serve)" : `web page (${location.host})`;
+  let device = null;
+  try {
+    const ua = await nav.userAgentData?.getHighEntropyValues(["platform", "platformVersion", "architecture", "model", "fullVersionList"]);
+    if (ua) device = [ua.platform, ua.platformVersion, ua.architecture, ua.model, ...(ua.fullVersionList ?? []).filter((b) => !/Not.?A.?Brand/i.test(b.brand)).map((b) => `${b.brand} ${b.version}`)].filter(Boolean).join(", ");
+  } catch { /* not offered */ }
+  let storage = null;
+  try { const est = await nav.storage?.estimate(); if (est) storage = `${formatBytes(est.usage)} used of ${formatBytes(est.quota)}`; } catch { /* not offered */ }
+  return {
+    "Running as": where,
+    Browser: nav.userAgent,
+    Device: device,
+    "CPU cores": nav.hardwareConcurrency,
+    Memory: nav.deviceMemory ? `${nav.deviceMemory} GB or more` : null,
+    Screen: `${screen.width}×${screen.height} at ${devicePixelRatio}x, window ${innerWidth}×${innerHeight}`,
+    Language: nav.language,
+    "Several cores for models": window.crossOriginIsolated ? "yes" : "no (not cross-origin isolated)",
+    WebGPU: "gpu" in nav ? "present" : "absent",
+    Storage: storage,
+  };
+}
+
+function buildNow() {
+  const b = {};
+  if (DESKTOP) b["App version"] = BUILD.version;
+  if (BUILD.describe) b["Nearest release"] = BUILD.describe;
+  if (BUILD.commit) b.Commit = BUILD.commit.slice(0, 12);
+  if (BUILD.built) b.Built = BUILD.built;
+  return b;
+}
+
+/** Everything a report says, except the files. */
+async function reportData() {
+  const f = state.file, kind = f ? kindOf(f.name) : null;
+  const clip = state.clip && !state.clip.whole ? `${formatTime(state.clip.start)} to ${formatTime(state.clip.end)}` : null;
+  return {
+    description: $("reportText").value,
+    source: f ? {
+      name: f.name, size: f.size, type: f.type || null,
+      kind: { audio: "recording or video", score: "score file", midi: "MIDI file" }[kind] ?? kind,
+      duration: state.decoded?.file === f ? state.decoded.audio.duration : null,
+      link: state.link, part: kind === "audio" ? clip : null,
+    } : null,
+    result: {
+      status: $("status").textContent,
+      info: $("results").hidden ? null : $("info").textContent,
+      model: state.score ? "none (score opened as written)" : state.model?.label ?? null,
+    },
+    settings: settingsNow(),
+    build: buildNow(),
+    system: await systemNow(),
+    log: recentLog(),
+  };
+}
+
+const hasMusic = () => !!(state.result || state.score);
+const musicXml = () => state.score?.xml ?? state.result?.xml ?? null;
+
+/** The files ticked in the dialog. */
+async function reportFiles(say) {
+  const files = [], base = state.name || "transcription";
+  if ($("repXml").checked && !$("repXml").disabled) {
+    if (musicXml()) files.push({ name: `${base}.musicxml`, data: musicXml() });
+    else if (state.score) files.push({ name: state.file.name, data: state.score.bytes }); // Guitar Pro: its own bytes
+  }
+  if ($("repPdf").checked && !$("repPdf").disabled) {
+    say("Laying out the PDF…");
+    try {
+      const pages = await renderPages(alphaTab, state.score ? state.score.bytes : state.result.xml, { prepare: showStaves, fontDirectory: api.settings.core.fontDirectory });
+      files.push({ name: `${base}.pdf`, data: await pagesToPdf(pages, state.name) });
+    } catch (e) {
+      console.error("PDF for the report failed:", e);
+      files.push({ name: "pdf-failed.txt", data: `Making the PDF failed: ${e.message || e}` });
+    }
+  }
+  if ($("repSource").checked && state.file && !(state.score && files.some((f) => f.name === state.file.name))) {
+    say("Reading the file…");
+    files.push({ name: state.file.name, data: new Uint8Array(await state.file.arrayBuffer()) });
+  }
+  return files;
+}
+
+/** Fill in the dialog for what is open now, and show it. */
+async function openReport() {
+  const f = state.file, kind = f ? kindOf(f.name) : null;
+  $("repXml").disabled = $("repPdf").disabled = !hasMusic();
+  $("repXmlLabel").textContent = state.score && !state.score.xml ? "The score file you opened" : "The MusicXML of the result";
+  if (!hasMusic()) $("repXml").checked = $("repPdf").checked = false;
+  else $("repXml").checked = $("repPdf").checked = true;
+  $("repSource").disabled = !f;
+  // A score or MIDI file is small and says exactly what was opened; a
+  // recording can be large, and is someone's music, so it is left to choose.
+  $("repSource").checked = !!f && kind !== "audio";
+  $("repSourceLabel").textContent = f ? `The file you opened, ${f.name} (${formatBytes(f.size)})` : "The file you opened (none yet)";
+  $("repSourceHint").textContent = f && kind === "audio"
+    ? `Adding the recording helps most with wrong notes${f.size > GITHUB_ATTACH_LIMIT ? `, but at ${formatBytes(f.size)} it is over GitHub's 25 MB limit for an attachment, so set Start and Stop to a short part, or share it another way` : ""}.`
+    : "";
+  $("repEmail").hidden = !BUILD.reportEmail;
+  $("reportStatus").textContent = "";
+  $("reportDialog").showModal();
+  updatePreview();
+}
+
+async function updatePreview() {
+  $("reportPreview").textContent = reportText(await reportData(), { attached: null });
+}
+
+/** Save the zip, then open the issue or email; the window is opened first so it is not blocked. */
+async function sendReport(how) {
+  const say = (t) => { $("reportStatus").textContent = t; };
+  const buttons = ["repGithub", "repEmail", "repSave"].map($);
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const data = await reportData();
+    const names = ["report.md", "report.json"];
+    if ($("repXml").checked && !$("repXml").disabled) names.push(musicXml() ? `${state.name}.musicxml` : state.file.name);
+    if ($("repPdf").checked && !$("repPdf").disabled) names.push(`${state.name}.pdf`);
+    if ($("repSource").checked && state.file && !names.includes(state.file.name)) names.push(state.file.name);
+    // Opened before the slow part, while the click still counts, so a popup blocker lets it through.
+    if (how === "github") window.open(issueUrl(data, names), "_blank", "noopener");
+    if (how === "email") {
+      const mail = mailtoUrl(BUILD.reportEmail, data, names);
+      // The desktop app hands mailto: to the mail program itself; a browser does from a link.
+      if (DESKTOP) window.open(mail);
+      else Object.assign(document.createElement("a"), { href: mail }).click();
+    }
+    const files = await reportFiles(say);
+    say("Making the zip…");
+    const zip = await reportZip(data, files);
+    download(zipName(data), zip, "application/zip");
+    const big = zip.length > GITHUB_ATTACH_LIMIT ? ` It is ${formatBytes(zip.length)}, over GitHub's 25 MB limit: untick the recording, or trim it with Start and Stop.` : "";
+    say(how === "save" ? `Saved the zip (${formatBytes(zip.length)}).${big}`
+      : how === "github" ? `Saved the zip (${formatBytes(zip.length)}). In the GitHub page that opened, drag the zip into the text box, then submit.${big}`
+        : `Saved the zip (${formatBytes(zip.length)}). Attach it to the email that opened, then send it.`);
+  } catch (e) {
+    console.error(e);
+    say(`Could not make the report: ${e.message || e}`);
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+function initReport() {
+  $("report").addEventListener("click", openReport);
+  $("reportText").addEventListener("input", () => { clearTimeout(initReport.t); initReport.t = setTimeout(updatePreview, 300); });
+  $("repGithub").addEventListener("click", () => sendReport("github"));
+  $("repEmail").addEventListener("click", () => sendReport("email"));
+  $("repSave").addEventListener("click", () => sendReport("save"));
+}
+
 init();
+initReport();

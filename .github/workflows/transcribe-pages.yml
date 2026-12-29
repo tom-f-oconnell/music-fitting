@@ -27,6 +27,9 @@ jobs:
         working-directory: transcribe
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The tags too, so a bug report can name the release a build follows.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -38,6 +41,9 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npm test
       - run: npm run build
+        env:
+          # Offered in "Report a problem" for people without a GitHub account; optional.
+          TRANSCRIBE_REPORT_EMAIL: ${{ vars.TRANSCRIBE_REPORT_EMAIL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: transcribe/dist

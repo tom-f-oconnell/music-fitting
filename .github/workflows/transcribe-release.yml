@@ -120,6 +120,9 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
       - name: Build the installer
+        env:
+          # Offered in "Report a problem" for people without a GitHub account; optional.
+          TRANSCRIBE_REPORT_EMAIL: ${{ vars.TRANSCRIBE_REPORT_EMAIL }}
         run: npm run dist -- $BUILDER_ARGS
       - uses: actions/upload-artifact@v4
         with:

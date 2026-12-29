@@ -63,8 +63,35 @@
     <p class="hint">Lower values find quieter notes but add false ones. Changing these does not rerun the model. They reset when the model changes.</p>
   </details>
   <div class="progress"><div id="bar"></div></div>
-  <p id="status">Waiting for a file.</p>
+  <div class="row statusRow">
+    <p id="status">Waiting for a file.</p>
+    <button id="report" type="button" class="quiet" title="Save what is needed to look into a problem, and open a report">Report a problem</button>
+  </div>
 </section>
+
+<dialog id="reportDialog">
+  <form method="dialog" id="reportForm">
+    <h2>Report a problem</h2>
+    <label for="reportText">What went wrong, or what did you expect?</label>
+    <textarea id="reportText" rows="5" placeholder="For example: the chords in bar 12 are wrong, or it stopped at 40%."></textarea>
+    <fieldset>
+      <legend>Put in the report zip</legend>
+      <label><input type="checkbox" id="repXml" checked> <span id="repXmlLabel">The MusicXML</span></label>
+      <label><input type="checkbox" id="repPdf" checked> The PDF of the music</label>
+      <label><input type="checkbox" id="repSource"> <span id="repSourceLabel">The file you opened</span></label>
+      <p class="hint">Always included: what you write here, the file's name and the YouTube link if there was one, the settings, the version of Transcribe, your browser and system, and recent error messages. <span id="repSourceHint"></span></p>
+    </fieldset>
+    <details><summary>See the report text</summary><pre id="reportPreview"></pre></details>
+    <p class="hint">A GitHub issue is public. Nothing is sent until you submit it there, and you can change the text first. The zip is saved to your downloads; drag it into the issue.</p>
+    <p id="reportStatus" class="hint" role="status"></p>
+    <div class="row">
+      <button id="repGithub" value="github" type="button">Save zip and open a GitHub issue</button>
+      <button id="repEmail" value="email" type="button" hidden title="For people without a GitHub account">Save zip and email it instead</button>
+      <button id="repSave" value="save" type="button">Only save the zip</button>
+      <button value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
 
 <section id="results" hidden>
   <div id="stemRow" class="row" hidden>
